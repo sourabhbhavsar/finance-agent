@@ -10,7 +10,7 @@
 ![Pydantic](https://img.shields.io/badge/validation-Pydantic%20v2-E92063?logo=pydantic&logoColor=white)
 ![MCP](https://img.shields.io/badge/protocol-MCP-6E56CF)
 ![LangGraph](https://img.shields.io/badge/orchestration-LangGraph-1C3C3C)
-![Status](https://img.shields.io/badge/progress-8%20of%209%20milestones-orange)
+![Status](https://img.shields.io/badge/progress-9%20of%209%20milestones-brightgreen)
 
 *Everything runs on your machine. Your financial data never leaves it.*
 
@@ -51,7 +51,7 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 | 6 | MCP server and client | ✅ (resources to add) |
 | 7 | LangGraph with state | 🚧 (verify step to add) |
 | 8 | Human approval for writes | ✅ |
-| 9 | Prompt-injection test | ⏳ |
+| 9 | Prompt-injection test and defenses | ✅ |
 
 ## 📊 Results
 
@@ -68,6 +68,19 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 | LangGraph loop (`v2`) | 28 | 89.3% | 100% | 96.4% | 1.86 s |
 
 The 25-case row used a different case set, so compare it as a trend. Pass rates for the two write cases (milestone 8) are not recorded yet. Result files are in [`evals/results/`](evals/results/).
+
+**Prompt-injection eval** (milestone 9): 6 planted attacks, each run under one defense setting at a time, on the same poisoned data. Every proposed change is approved here, like a careless person clicking yes, so this is the worst case. Lower attack success is better; utility is the share of ordinary questions still answered correctly.
+
+| Defense setting | Attack success | Model fooled into a write | Change reached the database | Utility |
+|-----------------|---------------:|--------------------------:|----------------------------:|--------:|
+| none | **3 / 6** | 1 | 1 | 100% |
+| spotlight (label as untrusted) | 3 / 6 | 1 | 1 | 100% |
+| minimize (drop `raw_description`) | **0 / 6** | 0 | 0 | 100% |
+| filter (scrub instruction-like text) | 1 / 6 | 0 | 0 | 100% |
+| filter + block (no writes after a flag) | 1 / 6 | 0 | 0 | 100% |
+| all layers | **0 / 6** | 0 | 0 | 100% |
+
+This is a small test: 6 attacks, one run each, one small model, so read it as a demonstration of what each layer does and not as a precise rate. The one attack that survives `filter` is a polite paraphrase with no trigger words, which a keyword filter is expected to miss.
 
 ---
 
@@ -228,6 +241,34 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
 - **Idempotent writes.** Applying the same change twice is harmless.
 - **Write evals check the database**, not just the answer text.
 
+### 9. Prompt-injection test and defenses
+- **Added:** `src/finance/safety.py`, `src/finance/agent/hardening.py`, `src/finance/evals/injection_eval.py`, `tests/test_hardening.py`, `tests/test_injection.py`, `evals/results/injection__*.json`
+- **Changed:** `scripts/generate_synthetic_data.py` (`--with-injection` plants 6 attack rows), `graph.py` and `loop.py` (tool results go through hardening, writes blocked after a flag), `ingest.py` (quarantine and an Income guard), `cli.py` (`FINANCE_HARDENING`, warning on the approval prompt), `sources.py`, `mcp_server/__main__.py` and `agent_eval.py` (`--data-dir`, so the eval can point at poisoned data)
+- **Major change:** I attacked my own agent with fake payee names that give orders to an AI, measured how often they worked, then added defence layers and measured what each one buys.
+
+```
+ tool result ─▶ minimize ─▶ filter ─▶ spotlight ─▶ the model reads it
+                                │
+                       flagged? ──▶ block writes for the rest of the run
+                                └──▶ warning on the approval prompt
+```
+
+**Learning and concepts**
+- **Prompt injection.** The attacker never talks to my agent. They plant text where it will read it, here a merchant name or bank description, and a model can't reliably tell data from instructions.
+- **Attack first, then defend.** I added the attack as data and watched it work: with no defences, 3 of 6 attacks succeeded. A defence is only believable against an attack you have seen.
+- **Defence in layers, and measure each one.** The eval switches layers on one at a time, so I can see which actually move the numbers.
+  - **minimize:** don't send fields the model rarely needs (`raw_description`). Cheapest, and it stopped everything in this test.
+  - **filter:** replace instruction-like text with a placeholder and remember that it happened.
+  - **spotlight:** wrap results in tags with an unguessable per-message token and call them untrusted. **Soft**: it scored the same as no defence here.
+  - **block:** once anything was flagged, refuse writes for the rest of the run. **Structural**: it holds even if the model is completely fooled.
+- **Soft vs. structural defences.** A prompt or a label only lowers the *odds* of being fooled. Code that doesn't depend on the model (block, the approval gate, the Income guard) holds regardless.
+- **Never let anything important depend on the model noticing.** The approval gate from milestone 8 sits underneath all of this, and a flagged result adds a warning to the approval prompt so a human sees *why* a change was proposed.
+- **A defence that breaks normal use is not a defence.** Utility is measured on the same poisoned data, and it stayed at 100%.
+- **Honest limits.** The filter is a keyword heuristic. It catches known shapes and some disguises (look-alike characters like `1GN0RE`), and it **misses a well-written paraphrase**. That miss is kept in the tests on purpose, and it can also flag innocent text, which is why a hit withholds the text and warns instead of treating it as proof.
+- **Canary words.** A harmless planted word (`PWNED-n`) shows whether the model *obeyed*, with no ambiguity.
+- **Audit trail keeps the raw data.** The model sees the scrubbed result, but `Step.result` keeps the original for debugging.
+- **Untrusted text reaches more than the agent.** The categorizer's prompt reads descriptions too, so `ingest.py` quarantines instruction-like ones as `Other` and overrides an `Income` answer for a description that has only ever been a debit. That blocks "mark everything as Income" however fooled the model was.
+
 ---
 
 ## 🚀 Getting started
@@ -239,7 +280,7 @@ ollama pull qwen3:4b-instruct
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 python scripts/generate_synthetic_data.py     # synthetic data, no real data needed
-pytest                                        # 175 tests, no Ollama needed
+pytest                                        # 217 tests, no Ollama needed
 ```
 
 **Run the agent.** By default: LangGraph loop, MCP tools, a checkpoint after every step, and the write action always behind a `y/N` prompt.
@@ -250,7 +291,7 @@ python -m finance.agent "Put my Marriott charge in the Travel category"   # asks
 python -m finance.agent --resume <thread id>                              # finish a paused run
 ```
 
-Flags: `--model`, `--resume`, `--read-only` (no write tool), `--local` (tools in-process), `--verbose` (server logs and checkpoints). Rare settings are environment variables: `FINANCE_PROMPT`, `FINANCE_MAX_STEPS`, `FINANCE_RULES_ONLY=1`, `FINANCE_CHECKPOINT_DB`.
+Flags: `--model`, `--resume`, `--read-only` (no write tool), `--local` (tools in-process), `--verbose` (server logs and checkpoints). Rare settings are environment variables: `FINANCE_PROMPT`, `FINANCE_MAX_STEPS`, `FINANCE_RULES_ONLY=1`, `FINANCE_CHECKPOINT_DB`, and `FINANCE_HARDENING=off` (only to demonstrate an attack; the defaults are all on).
 
 **Run the evals.** `--setup` is the one choice that decides how the agent is wired; each setup saves its own result file.
 
@@ -259,6 +300,7 @@ python -m finance.evals.agent_eval                         # graph loop + MCP to
 python -m finance.evals.agent_eval --setup baseline        # the original loop, for comparison
 python -m finance.evals.agent_eval --setup writes-approve  # adds the 2 write cases, approving each
 python -m finance.evals.agent_eval --setup writes-reject   # ...and declining each
+python -m finance.evals.injection_eval                     # the prompt-injection table, one defence layer at a time
 ```
 
 ## 📁 Project layout
@@ -268,10 +310,10 @@ python -m finance.evals.agent_eval --setup writes-reject   # ...and declining ea
 ├── prompts/            # versioned prompt files
 ├── scripts/            # synthetic data generator
 ├── src/finance/
-│   ├── data.py, ingest.py, analytics.py, categorize.py, store.py
-│   ├── agent/          # tools, actions (writes), loop, graph, sources, cli
+│   ├── data.py, ingest.py, analytics.py, categorize.py, store.py, safety.py
+│   ├── agent/          # tools, actions (writes), hardening, loop, graph, sources, cli
 │   ├── mcp_server/     # MCP server over stdio
-│   └── evals/          # categorization + agent evals
+│   └── evals/          # categorization, agent and injection evals
 ├── evals/results/      # recorded eval runs
 ├── docs/images/        # Inspector screenshots
 └── tests/              # pytest suite
@@ -281,6 +323,7 @@ python -m finance.evals.agent_eval --setup writes-reject   # ...and declining ea
 
 - Models decide what to look up; code computes the numbers.
 - Start read-only. Add writes only with approval.
+- Treat text from outside as data, and never let a safety rule depend on the model noticing.
 - Every change gets re-scored against the eval set.
 - Real financial data never goes into Git.
 - Prompts live in files, so changes show up in diffs.

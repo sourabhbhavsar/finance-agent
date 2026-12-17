@@ -60,6 +60,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from finance.agent.hardening import BLOCK_MESSAGE, FULL, Hardening
 from finance.agent.loop import AgentRun, ChatFn, Step, load_system_prompt, ollama_tool_chat
 from finance.agent.sources import as_tool_source
 
@@ -80,10 +81,11 @@ class AgentState(TypedDict):
     model_calls: int                            # how many times the model has been called so far
     answer: str                                 # the final answer text once there is one
     stopped_reason: str                         # "" while running, then "answer" or "max_steps"
+    flags: Annotated[list, operator.add]        # tool results that looked like instructions (hardening.py); appended to
 
 
 def build_graph(tools, *, model: str, chat_fn: ChatFn = ollama_tool_chat, max_steps: int = 6,
-                checkpointer=None, interrupt_before: list[str] | None = None):
+                checkpointer=None, interrupt_before: list[str] | None = None, hardening: Hardening | None = None):
     """Assemble and compile the graph.
 
     The node functions are defined inside so they can use `tools`, `model`, `chat_fn` and `max_steps`
@@ -96,6 +98,7 @@ def build_graph(tools, *, model: str, chat_fn: ChatFn = ollama_tool_chat, max_st
     read-only, that tool is offered to the model and every call to it goes through the approval node.
     """
     source = as_tool_source(tools)
+    hardening = hardening or FULL       # every defense layer on unless a caller (the injection eval) says otherwise
     schemas = source.schemas()          # the same tool list is sent on every model call
 
     def call_model(state: AgentState) -> dict:
@@ -130,11 +133,22 @@ def build_graph(tools, *, model: str, chat_fn: ChatFn = ollama_tool_chat, max_st
         gated = [c for c in pending if source.needs_approval(c["name"])]
         reads = [c for c in pending if not source.needs_approval(c["name"])]
 
+        flags = state["flags"]
         checked = []                                          # (call, proposal, error)
         for c in gated:
+            if flags and hardening.block:
+                # TAINT RULE (structural, does not depend on the model): data read earlier in this run looked like
+                # an instruction, so no change may happen in this run, whatever the model now asks for.
+                checked.append((c, None, BLOCK_MESSAGE))
+                continue
             details, error = source.preview(c["name"], c["arguments"])
             # The proposal always says which tool and which arguments, plus whatever the preview added.
-            checked.append((c, None if error else {"tool": c["name"], "arguments": c["arguments"], **details}, error))
+            proposal = None if error else {"tool": c["name"], "arguments": c["arguments"], **details}
+            if proposal is not None and flags:
+                # Not blocked, but a human should know WHY this change may have been proposed.
+                proposal["warning"] = ("Earlier in this run a tool result contained text that looked like an "
+                                       f"instruction: {flags[0]}. Check that this is a change YOU asked for.")
+            checked.append((c, proposal, error))
         proposals = [p for _, p, _ in checked if p is not None]
         decisions = interrupt({"proposals": proposals}) if proposals else []
         decisions = decisions if isinstance(decisions, list) else []                  # anything odd = no approvals
@@ -160,16 +174,19 @@ def build_graph(tools, *, model: str, chat_fn: ChatFn = ollama_tool_chat, max_st
 
     def run_tools(state: AgentState) -> dict:
         """Run every read-only tool the model asked for and append the outcomes."""
-        new_messages, new_steps = [], []
+        new_messages, new_steps, new_flags = [], [], []
         for call in state["pending_calls"]:
             result, error = source.call(call["name"], call["arguments"])
             # json round-trip: guarantees the stored result is plain JSON (dates etc. become strings),
             # which is what the checkpointer needs and what the model is shown anyway.
             result = json.loads(json.dumps(result, default=str))
             new_steps.append({"name": call["name"], "arguments": call["arguments"], "result": result, "error": error})
-            payload = {"error": error} if error else {"result": result}
-            new_messages.append({"role": "tool", "tool_name": call["name"], "content": json.dumps(payload, default=str)})
-        update = {"messages": new_messages, "steps": new_steps, "pending_calls": []}
+            # The audit trail above keeps the RAW result; what the model reads is the hardened version, and any
+            # instruction-like text found on the way is remembered in `flags` for the approval gate to use.
+            content, flagged = hardening.tool_message(call["name"], result, error)
+            new_flags.extend(flagged)
+            new_messages.append({"role": "tool", "tool_name": call["name"], "content": content})
+        update = {"messages": new_messages, "steps": new_steps, "pending_calls": [], "flags": new_flags}
         if state["model_calls"] >= max_steps:         # same limit as loop.py: counts MODEL calls
             update["stopped_reason"] = "max_steps"
         return update
@@ -203,7 +220,7 @@ def initial_state(question: str, source, prompt_version: str) -> dict:
     first, last = source.data_range()
     return {"messages": [{"role": "system", "content": load_system_prompt(prompt_version, first, last)},
                          {"role": "user", "content": question}],
-            "steps": [], "pending_calls": [], "model_calls": 0, "answer": "", "stopped_reason": ""}
+            "steps": [], "pending_calls": [], "model_calls": 0, "answer": "", "stopped_reason": "", "flags": []}
 
 
 def pending_proposals(app, config) -> list[dict] | None:
@@ -245,7 +262,7 @@ def _to_run(question: str, final: dict, paused: bool, started: float) -> AgentRu
 def run_agent_graph(question: str, tools, *, model: str, prompt_version: str = "v1",
                     chat_fn: ChatFn = ollama_tool_chat, max_steps: int = 6,
                     checkpointer=None, thread_id: str | None = None,
-                    approver: Approver | None = None) -> AgentRun:
+                    approver: Approver | None = None, hardening: Hardening | None = None) -> AgentRun:
     """Drop-in replacement for loop.run_agent that runs the graph. Returns the same AgentRun.
 
     thread_id names this run inside the checkpointer. Reuse an id to find the run again later; by default
@@ -259,7 +276,8 @@ def run_agent_graph(question: str, tools, *, model: str, prompt_version: str = "
     source = as_tool_source(tools)
     if checkpointer is None:
         checkpointer = MemorySaver()              # interrupts need somewhere to save the paused state
-    app = build_graph(source, model=model, chat_fn=chat_fn, max_steps=max_steps, checkpointer=checkpointer)
+    app = build_graph(source, model=model, chat_fn=chat_fn, max_steps=max_steps, checkpointer=checkpointer,
+                      hardening=hardening)
     config = _config(thread_id, max_steps)
     final, paused = _drive(app, config, initial_state(question, source, prompt_version), approver)
     return _to_run(question, final, paused, started)
@@ -267,7 +285,7 @@ def run_agent_graph(question: str, tools, *, model: str, prompt_version: str = "
 
 def resume_agent_graph(tools, thread_id: str, *, model: str, checkpointer,
                        chat_fn: ChatFn = ollama_tool_chat, max_steps: int = 6,
-                       approver: Approver | None = None) -> AgentRun:
+                       approver: Approver | None = None, hardening: Hardening | None = None) -> AgentRun:
     """Continue a run that paused for approval, possibly started by a different process.
 
     Needs the same checkpointer (e.g. the same SQLite file) and thread_id as the original run, and a tool
@@ -275,7 +293,7 @@ def resume_agent_graph(tools, thread_id: str, *, model: str, checkpointer,
     """
     started = time.time()
     app = build_graph(as_tool_source(tools), model=model, chat_fn=chat_fn, max_steps=max_steps,
-                      checkpointer=checkpointer)
+                      checkpointer=checkpointer, hardening=hardening)
     config = _config(thread_id, max_steps)
     final, paused = _drive(app, config, None, approver)
     question = next((m["content"] for m in final["messages"] if m["role"] == "user"), "")

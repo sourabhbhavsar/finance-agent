@@ -37,6 +37,7 @@ from pathlib import Path
 from finance import analytics
 from finance.agent.actions import WriteActions
 from finance.agent.graph import run_agent_graph
+from finance.agent.hardening import Hardening
 from finance.agent.loop import AgentRun, ChatFn, ollama_tool_chat, run_agent
 from finance.agent.sources import LocalTools, McpTools
 from finance.agent.tools import REGISTRY
@@ -298,7 +299,7 @@ def score_case(case: Case, run: AgentRun) -> dict:
 
 
 def _run_write_case(case: Case, runner, model, prompt_version, chat_fn, data_dir, policy: str, tmp: str,
-                    mcp: bool = False):
+                    mcp: bool = False, extra: dict | None = None):
     """Run one case with the approval gate on, playing the human according to `policy` ("approve" or "reject").
 
     Returns (run, scored result). On top of the normal score, `write_ok` checks the side effects:
@@ -318,13 +319,13 @@ def _run_write_case(case: Case, runner, model, prompt_version, chat_fn, data_dir
         return [policy == "approve"] * len(proposals)
 
     if mcp:
-        source_cm = McpTools(rules_only=True, allow_writes=True, db_path=db)
+        source_cm = McpTools(rules_only=True, allow_writes=True, db_path=db, data_dir=data_dir)
     else:
         con = get_connection(data_dir)
         source_cm = contextlib.nullcontext(LocalTools(con, writes=WriteActions(con, db)))
     with source_cm as source:
         run = runner(case.question, source, model=model, prompt_version=prompt_version, chat_fn=chat_fn,
-                     approver=approver)
+                     approver=approver, **(extra or {}))
     res = score_case(case, run)
 
     saved = load_categories(db)["user"]                              # what actually reached the database
@@ -345,7 +346,8 @@ def _run_write_case(case: Case, runner, model, prompt_version, chat_fn, data_dir
 def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama_tool_chat,
              ids: list[str] | None = None, limit: int | None = None,
              data_dir: str | Path = DEFAULT_DATA_DIR, verbose: bool = False, tag: str = "",
-             mcp: bool = False, graph: bool = False, writes: str | None = None) -> dict:
+             mcp: bool = False, graph: bool = False, writes: str | None = None,
+             hardening: Hardening | None = None) -> dict:
     """Run the cases through the agent, score each one, and return the summary rates plus per-case detail.
 
     chat_fn and data_dir are parameters so tests can use a fake model and different data.
@@ -374,13 +376,18 @@ def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama
     # down after the last one. (Putting it inside the loop would spawn a fresh server per question.)
     # Without MCP, nullcontext(con) is a no-op `with` that simply hands back the local connection.
     # In writes mode each case builds its own tool source (fresh data, fresh categories file), so no shared one here.
-    shared = contextlib.nullcontext(None) if writes else (McpTools(rules_only=True) if mcp else contextlib.nullcontext(con))
+    shared = (contextlib.nullcontext(None) if writes
+              else McpTools(rules_only=True, data_dir=data_dir) if mcp else contextlib.nullcontext(con))
+    # hardening=None means "the default" (every defense on); the injection eval passes specific layers to compare.
+    extra = {"hardening": hardening} if hardening is not None else {}
     with shared as tools, tempfile.TemporaryDirectory() as tmp:
         for case in cases:
             if writes:
-                run, res = _run_write_case(case, runner, model, prompt_version, chat_fn, data_dir, writes, tmp, mcp)
+                run, res = _run_write_case(case, runner, model, prompt_version, chat_fn, data_dir, writes, tmp, mcp,
+                                           extra)
             else:
-                run = runner(case.question, tools, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
+                run = runner(case.question, tools, model=model, prompt_version=prompt_version, chat_fn=chat_fn,
+                             **extra)
                 res = score_case(case, run)
             res.setdefault("write_ok", True)
             results.append(res)

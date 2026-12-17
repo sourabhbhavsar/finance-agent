@@ -21,6 +21,7 @@ from pathlib import Path
 from finance import store
 from finance.categorize import ChatFn, categorize_description, ollama_chat
 from finance.data import DEFAULT_DATA_DIR, get_connection
+from finance.safety import instruction_pattern
 
 
 def categorize_new(model: str, prompt_version: str, *, chat_fn: ChatFn = ollama_chat,
@@ -46,20 +47,43 @@ def categorize_new(model: str, prompt_version: str, *, chat_fn: ChatFn = ollama_
     if limit:
         todo = todo[:limit]      # handy for a quick smoke test
 
+    # Two safety facts used below (Milestone 9). A description is text written by a stranger, and it goes straight
+    # into the model's prompt, so it could carry instructions. Two deterministic guards that do not rely on the model:
+    #   1. descriptions that look like instructions never reach the model at all (quarantined as 'Other');
+    #   2. 'Income' is only believable for a description that has had money coming IN, so for a description that is
+    #      only ever a debit, an 'Income' answer is overridden. This blocks "mark everything as income" however
+    #      thoroughly the model was fooled.
+    has_credit = dict(con.execute(
+        "SELECT raw_description, bool_or(amount > 0) FROM transactions GROUP BY 1").fetchall())
+
     # Step 3: ask the model about each remaining description and save valid answers.
-    newly, failed = 0, []
+    newly, failed, quarantined, overridden = 0, [], [], []
     for i, desc in enumerate(todo, 1):
+        label = instruction_pattern(desc)
+        if label:
+            store.save_llm_category(desc, "Other", "guard", f"quarantined:{label}", db_path)
+            quarantined.append(desc)                      # shows up in `--review` (it is an 'Other')
+            newly += 1
+            if verbose:
+                print(f"[{i}/{len(todo)}] {desc[:45]:<45} -> Other (QUARANTINED: looked like an instruction)")
+            continue
         outcome = categorize_description(desc, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
         if outcome.category is None:
             failed.append(desc)   # not saved, so the next run tries it again
+            category = None
         else:
-            store.save_llm_category(desc, outcome.category, model, prompt_version, db_path)
+            category = outcome.category
+            if category == "Income" and not has_credit.get(desc, False):
+                category = "Other"                        # an expense cannot be income
+                overridden.append(desc)
+            store.save_llm_category(desc, category, model, prompt_version, db_path)
             newly += 1
         if verbose:
-            print(f"[{i}/{len(todo)}] {desc[:45]:<45} -> {outcome.category}")
+            print(f"[{i}/{len(todo)}] {desc[:45]:<45} -> {category}")
 
     return {"candidates": len(candidates), "already_categorized": len(candidates) - len(
-        [d for d in candidates if d not in done]), "newly_categorized": newly, "failed": failed}
+        [d for d in candidates if d not in done]), "newly_categorized": newly, "failed": failed,
+        "quarantined": quarantined, "overridden": overridden}
 
 
 def main() -> None:
@@ -84,6 +108,10 @@ def main() -> None:
           f" | failed: {len(summary['failed'])}")
     for d in summary["failed"]:
         print("  failed:", d)
+    for d in summary["quarantined"]:
+        print("  quarantined (never sent to the model):", d)
+    for d in summary["overridden"]:
+        print("  overridden (an expense cannot be 'Income'):", d)
     print(f"Saved to {store.DEFAULT_DB_PATH}")
 
 

@@ -21,9 +21,11 @@ def main() -> None:
     ap.add_argument("--allow-writes", action="store_true",
                     help="also publish the write tool (clients should ask a person before using it)")
     ap.add_argument("--db", default=str(DEFAULT_DB_PATH), help="the categories SQLite file to read from and write to")
+    ap.add_argument("--data-dir", default=None, help="folder with credit_card.csv and checking.csv "
+                    "(default: $FINANCE_DATA_DIR, else data/synthetic)")
     args = ap.parse_args()
     # Built once at startup and reused by every tool call in this session.
-    con = get_connection(categories_db=None if args.rules_only else args.db)
+    con = get_connection(args.data_dir, categories_db=None if args.rules_only else args.db)
     writes = WriteActions(con, args.db) if args.allow_writes else None
     log.info("started (%s, %s)", "rules only" if args.rules_only else "with stored categories",
              "writes ALLOWED" if writes else "read-only")

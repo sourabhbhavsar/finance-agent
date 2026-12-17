@@ -26,6 +26,7 @@ SETTINGS THAT RARELY CHANGE ARE ENVIRONMENT VARIABLES (so they stay out of your 
   FINANCE_MAX_STEPS=6         limit on model calls per question
   FINANCE_RULES_ONLY=1        ignore stored LLM categories and use only the rule-based ones
   FINANCE_CHECKPOINT_DB=path  where checkpoints are saved
+  FINANCE_HARDENING=full      'off' removes the prompt-injection defenses (only to demonstrate an attack)
   (FINANCE_DATA_DIR, from data.py, still chooses which CSVs to read.)
 
 If there is no terminal to ask you on (for example the output is piped), a write simply PAUSES the run and
@@ -45,6 +46,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 
 from finance.agent.actions import WriteActions
 from finance.agent.graph import build_graph, resume_agent_graph, run_agent_graph, run_history
+from finance.agent.hardening import Hardening
 from finance.agent.sources import LocalTools, McpTools
 from finance.data import get_connection
 from finance.store import DEFAULT_DB_PATH
@@ -60,6 +62,8 @@ def ask_person(proposals: list[dict]) -> list[bool]:
         print("\n--- The agent wants to change your data ---")
         print(f"  tool        : {p['tool']}({json.dumps(p['arguments'])})")
         # The preview (from the server's dry-run tool) says what would REALLY change. Show it when we have it.
+        if p.get("warning"):
+            print(f"  WARNING     : {p['warning']}")
         if "current_category" in p:
             print(f"  transaction : {p['txn_id']}  {p['merchant']}  {p['date']}  ${abs(p['amount']):,.2f}")
             print(f"  description : {p['description']}")
@@ -86,6 +90,7 @@ def main() -> None:
     max_steps = int(os.environ.get("FINANCE_MAX_STEPS", "6"))
     rules_only = os.environ.get("FINANCE_RULES_ONLY", "") not in ("", "0")
     checkpoint_db = os.environ.get("FINANCE_CHECKPOINT_DB", str(DEFAULT_CHECKPOINT_DB))
+    hardening = Hardening.named(os.environ.get("FINANCE_HARDENING", "full"))    # 'off' only to demonstrate an attack
     writes = not args.read_only
     # Ask on the terminal when there is one; otherwise leave a write paused so --resume can finish it.
     approver = ask_person if sys.stdin.isatty() else None
@@ -108,11 +113,12 @@ def main() -> None:
         if args.resume:
             thread_id = args.resume
             run = resume_agent_graph(tools, thread_id, model=args.model, checkpointer=saver,
-                                     max_steps=max_steps, approver=approver)
+                                     max_steps=max_steps, approver=approver, hardening=hardening)
         else:
             thread_id = uuid.uuid4().hex
             run = run_agent_graph(args.question, tools, model=args.model, prompt_version=prompt,
-                                  max_steps=max_steps, checkpointer=saver, thread_id=thread_id, approver=approver)
+                                  max_steps=max_steps, checkpointer=saver, thread_id=thread_id, approver=approver,
+                                  hardening=hardening)
         history = run_history(build_graph(tools, model=args.model, checkpointer=saver), thread_id)
 
     # Show the agent's work: each tool call with its arguments, and a shortened view of the result.

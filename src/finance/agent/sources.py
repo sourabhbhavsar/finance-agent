@@ -111,7 +111,10 @@ class McpTools:
     """Tools served by the finance MCP server, reached over stdio. Use as a context manager (see module doc)."""
 
     def __init__(self, *, rules_only: bool = False, allow_writes: bool = False, db_path: str | Path | None = None,
-                 server_logs: bool = False, timeout: float = 60.0) -> None:
+                 data_dir: str | Path | None = None, server_logs: bool = False, timeout: float = 60.0) -> None:
+        # Which CSVs the server reads: the argument, else $FINANCE_DATA_DIR (the child process does not inherit our
+        # environment, so we pass it on explicitly), else the server's own default.
+        self.data_dir = data_dir or os.environ.get("FINANCE_DATA_DIR") or None
         self.rules_only = rules_only        # pass --rules-only to the server (ignore stored LLM categories)
         self.allow_writes = allow_writes    # start the server with --allow-writes (it then offers the write tool)
         self.db_path = db_path              # the categories file the server reads and writes (None = its default)
@@ -156,6 +159,7 @@ class McpTools:
         args = ["-m", "finance.mcp_server"] + (["--rules-only"] if self.rules_only else [])
         args += ["--allow-writes"] if self.allow_writes else []
         args += ["--db", str(self.db_path)] if self.db_path else []
+        args += ["--data-dir", str(self.data_dir)] if self.data_dir else []
         params = StdioServerParameters(command=sys.executable, args=args, env={"PYTHONPATH": SRC_DIR})
         self._stop = asyncio.Event()
         # The server writes its log lines to stderr. By default we discard them so the CLI output stays clean.
