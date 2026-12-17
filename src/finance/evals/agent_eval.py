@@ -21,6 +21,7 @@ Reading order: Case -> build_cases -> the scoring helpers -> score_case -> run_e
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import re
@@ -30,6 +31,7 @@ from pathlib import Path
 
 from finance import analytics
 from finance.agent.loop import AgentRun, ChatFn, ollama_tool_chat, run_agent
+from finance.agent.sources import McpTools
 from finance.agent.tools import REGISTRY
 from finance.data import DEFAULT_DATA_DIR, PROJECT_ROOT, get_connection
 
@@ -273,10 +275,13 @@ def score_case(case: Case, run: AgentRun) -> dict:
 
 def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama_tool_chat,
              ids: list[str] | None = None, limit: int | None = None,
-             data_dir: str | Path = DEFAULT_DATA_DIR, verbose: bool = False, tag: str = "") -> dict:
+             data_dir: str | Path = DEFAULT_DATA_DIR, verbose: bool = False, tag: str = "",
+             mcp: bool = False) -> dict:
     """Run the cases through the agent, score each one, and return the summary rates plus per-case detail.
 
     chat_fn and data_dir are parameters so tests can use a fake model and different data.
+    mcp=True gets the tools from the MCP server instead of in-process. The expected answers are still computed
+    locally from `data_dir`; the server reads its own default (synthetic) data, so keep data_dir at its default.
     """
     con = get_connection(data_dir)       # rules only: expected numbers never depend on the LLM
     cases = build_cases(con)
@@ -287,20 +292,25 @@ def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama
 
     started = time.time()
     results = []
-    for case in cases:
-        run = run_agent(case.question, con, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
-        res = score_case(case, run)
-        results.append(res)
-        if verbose:
-            print(f"[{case.id}] {'PASS' if res['success'] else 'FAIL'} tool={res['tool_ok']} args={res['args_ok']} "
-                  f"order={res['order_ok']} answer={res['answer_ok']} steps={res['steps']} {res['seconds']}s | {case.question}")
-            for c in res["calls"]:       # show every tool call, for passes as well as failures
-                print(f"        call: {c[:160]}")
+    # The `with` wraps the WHOLE loop, so with --mcp one server process is spawned for all the cases and shut
+    # down after the last one. (Putting it inside the loop would spawn a fresh server per question.)
+    # Without --mcp, nullcontext(con) is a no-op `with` that simply hands back the local connection.
+    with (McpTools(rules_only=True) if mcp else contextlib.nullcontext(con)) as tools:
+        for case in cases:
+            run = run_agent(case.question, tools, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
+            res = score_case(case, run)
+            results.append(res)
+            if verbose:
+                print(f"[{case.id}] {'PASS' if res['success'] else 'FAIL'} tool={res['tool_ok']} args={res['args_ok']} "
+                      f"order={res['order_ok']} answer={res['answer_ok']} steps={res['steps']} {res['seconds']}s | {case.question}")
+                for c in res["calls"]:       # show every tool call, for passes as well as failures
+                    print(f"        call: {c[:160]}")
 
     # Aggregate: each *_rate is the fraction of cases where that check was true.
     n = len(results) or 1
     rate = lambda key: round(sum(1 for r in results if r[key]) / n, 4)   # noqa: E731
-    return {"model": model, "prompt": prompt_version, "tag": tag, "cases": len(results),
+    return {"model": model, "prompt": prompt_version, "tag": tag, "tools_via": "mcp" if mcp else "local",
+            "cases": len(results),
             "success_rate": rate("success"), "strict_rate": rate("strict"),
             "tool_rate": rate("tool_ok"), "args_rate": rate("args_ok"), "order_rate": rate("order_ok"),
             "answer_rate": rate("answer_ok"),
@@ -319,10 +329,13 @@ def main() -> None:
     ap.add_argument("--ids", nargs="*")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--tag", default="", help="label for this run, added to the saved file name so runs do not overwrite each other")
+    ap.add_argument("--mcp", action="store_true", help="get the tools from the MCP server (one server for the whole run)")
     args = ap.parse_args()
 
-    summary = run_eval(args.model, args.prompt, ids=args.ids, limit=args.limit, verbose=True, tag=args.tag)
-    print(f"\nModel {summary['model']} | agent prompt {summary['prompt']} | tag {summary['tag'] or '-'} | {summary['cases']} cases")
+    summary = run_eval(args.model, args.prompt, ids=args.ids, limit=args.limit, verbose=True, tag=args.tag,
+                       mcp=args.mcp)
+    print(f"\nModel {summary['model']} | agent prompt {summary['prompt']} | tag {summary['tag'] or '-'} | "
+          f"tools via {summary['tools_via']} | {summary['cases']} cases")
     print(f"Task success:     {summary['success_rate']:.0%}")
     print(f"Strict success:   {summary['strict_rate']:.0%}   (right tool + arguments + answer)")
     print(f"Right tool:       {summary['tool_rate']:.0%}")

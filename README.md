@@ -48,7 +48,7 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 | 3 | LLM categorization with evals | ✅ |
 | 4 | Hand-built agent loop | ✅ |
 | 5 | Question-answer evals | ✅ |
-| 6 | MCP server for the data layer | 🚧 server built and inspected |
+| 6 | MCP server for the data layer | ✅ (resources still to add) |
 | 7 | Rebuild in LangGraph with state | ⏳ |
 | 8 | Human approval for write actions | ⏳ |
 | 9 | Prompt-injection test | ⏳ |
@@ -72,7 +72,14 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 
 The two runs use different case sets (28 vs 25), so treat the comparison as a trend, not an exact like-for-like number.
 
-After wrapping the tools as an MCP server, the same eval was re-run (`tools-v4`, `v2` prompt, 28 cases): **89.3%** success, 100% right tool, 96.4% right arguments, 100% correct call order.
+**Moving the tools behind MCP changed nothing.** The same 28 cases, `v2` prompt and model were run twice:
+
+| Tools served | Success | Right tool | Right args | Right order | Avg time / question |
+|--------------|--------:|-----------:|-----------:|------------:|--------------------:|
+| In-process (`tools-v4`) | 89.3% | 100% | 96.4% | 100% | 1.86 s |
+| Via MCP server (`mcp-v1`) | **89.3%** | 100% | 96.4% | 100% | 1.94 s |
+
+The pass rate is identical and the MCP round trip adds about 0.08 s per question, which was the "done when" bar for the milestone.
 
 Result files live in [`evals/results/`](evals/results/).
 
@@ -116,7 +123,7 @@ Result files live in [`evals/results/`](evals/results/).
 - **Regression testing:** one command prints a pass rate. It gets re-run after every later milestone so nothing silently gets worse.
 - Evals are how I found that a better tool description beat a better prompt.
 
-### Milestone 6: MCP server for the data layer *(in progress)*
+### Milestone 6: MCP server for the data layer
 
 Until now the tools lived inside the agent's own process. **MCP (Model Context Protocol)** moves them behind a standard interface, so any MCP client can use the same server: my agent, the MCP Inspector, or a desktop app.
 
@@ -138,7 +145,19 @@ Until now the tools lived inside the agent's own process. **MCP (Model Context P
 - **Let one layer validate.** SDK input validation is switched off so Pydantic's model-friendly errors ("Valid parameters: ...") are what the model sees.
 - **Test with the Inspector before wiring up an agent.** It separates "is my server right?" from "is my model right?".
 
-Still to do for this milestone: switch the agent over to call the server instead of importing the functions, add resources (schema, category list), and confirm the eval pass rate doesn't drop.
+**The other half: the agent as an MCP client**
+
+The agent now gets its tools from the server instead of importing them.
+
+- **A "tool source" seam.** `run_agent()` needs only three things: `schemas()`, `call(name, args)` and `data_range()`. `LocalTools` (in-process) and `McpTools` (talks to the server) both provide them, so the loop doesn't know or care which it has. The same agent, prompts and evals run against either, which is what let me prove that moving to MCP changed nothing.
+- **The client lifecycle.** Entering `with McpTools() as tools:` spawns `python -m finance.mcp_server` as a child process, does the `initialize` handshake and calls `tools/list` once. Leaving the block closes the pipe, the server sees end-of-input and exits.
+- **Sync agent, async SDK.** The MCP client SDK is `asyncio`; my agent loop is plain synchronous code. Rather than rewrite the loop, the client runs on a background thread with its own event loop, and `call()` hands each request across and waits. One long-lived task owns the whole connection because the SDK requires the task that opened it to close it.
+- **One server per eval run, not per question.** The `with` wraps the whole eval loop, so one server process serves all 28 cases.
+- **Failure must not hang.** If the server can't start, `__enter__` raises a clear error instead of waiting forever, and a call after shutdown returns "The MCP server is not connected."
+- **The server shouldn't see more than it needs.** The client passes only `PYTHONPATH` to the child process, and the server's log lines go to stderr, hidden by default and shown with `--server-logs`.
+- **Tests prove parity.** The MCP tools are checked against the local ones for the same tool names, the same data range and identical results, plus an end-to-end agent run with a scripted fake model, so no Ollama is needed in tests (104 tests passing).
+
+Still to do for this milestone: add MCP **resources** (the schema and the category list), which are read-only context rather than callable tools.
 
 #### 🔍 Seeing the tools in the browser
 
@@ -186,10 +205,22 @@ python scripts/generate_synthetic_data.py
 pytest
 
 # 5. Talk to the agent
-python -m finance.agent
+python -m finance.agent "How much did I spend on food in October?"
 ```
 
 The categorization and agent evals live in `src/finance/evals/`.
+
+**Ask the agent a question, with tools served over MCP:**
+
+```bash
+python -m finance.agent "How much did I spend on food in October?" --mcp --rules-only
+```
+
+**Run the eval against the MCP server** (one server for the whole run):
+
+```bash
+python -m finance.evals.agent_eval --prompt v2 --mcp --tag mcp-v1
+```
 
 **Inspect the MCP server** (needs Node.js):
 
@@ -212,7 +243,7 @@ npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
 │   ├── analytics.py    # deterministic analytics functions
 │   ├── categorize.py   # LLM categorization (Pydantic-validated)
 │   ├── store.py        # SQLite storage
-│   ├── agent/          # tools, agent loop, CLI
+│   ├── agent/          # tools, agent loop, tool sources (local or MCP client), CLI
 │   ├── mcp_server/     # MCP server exposing the tools over stdio
 │   └── evals/          # categorization + agent evals
 ├── evals/results/      # recorded eval runs
@@ -230,7 +261,7 @@ npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
 
 ## 🔜 Up next
 
-- **6. MCP server (finish):** point the agent at the server, add resources (schema, category list), and re-run the evals.
+- **6. MCP (finish):** add resources (schema, category list) to the server.
 - **7. LangGraph:** explicit state, a SQLite checkpointer, and a step that verifies every number in the answer.
 - **8. Human approval:** an `update_category` write tool that pauses for a yes/no.
 - **9. Prompt injection:** a hostile transaction description as a permanent regression test.

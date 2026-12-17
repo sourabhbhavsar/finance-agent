@@ -14,6 +14,7 @@ import argparse
 import json
 
 from finance.agent.loop import run_agent
+from finance.agent.sources import McpTools
 from finance.data import get_connection
 from finance.store import DEFAULT_DB_PATH
 
@@ -25,12 +26,21 @@ def main() -> None:
     ap.add_argument("--prompt", default="v1")                              # which prompts/agent_<v>.txt
     ap.add_argument("--max-steps", type=int, default=6)                    # model-call limit
     ap.add_argument("--rules-only", action="store_true", help="ignore stored LLM categories")
+    ap.add_argument("--mcp", action="store_true", help="get the tools from the MCP server (a child process)")
+    ap.add_argument("--server-logs", action="store_true", help="with --mcp: show the server's log lines")
     args = ap.parse_args()
 
-    # By default the agent sees your stored LLM categories (if the ingest step has been run).
-    # --rules-only gives the deterministic view that the evals use.
-    con = get_connection(categories_db=None if args.rules_only else DEFAULT_DB_PATH)
-    run = run_agent(args.question, con, model=args.model, prompt_version=args.prompt, max_steps=args.max_steps)
+    if args.mcp:
+        # The `with` block IS the server's lifetime: the child process is spawned on entry, the handshake is
+        # done, and when the block ends (one question answered) the connection closes and the server exits.
+        with McpTools(rules_only=args.rules_only, server_logs=args.server_logs) as tools:
+            run = run_agent(args.question, tools, model=args.model, prompt_version=args.prompt,
+                            max_steps=args.max_steps)
+    else:
+        # By default the agent sees your stored LLM categories (if the ingest step has been run).
+        # --rules-only gives the deterministic view that the evals use.
+        con = get_connection(categories_db=None if args.rules_only else DEFAULT_DB_PATH)
+        run = run_agent(args.question, con, model=args.model, prompt_version=args.prompt, max_steps=args.max_steps)
 
     # Show the agent's work: each tool call with its arguments, and a shortened view of the result.
     for i, step in enumerate(run.steps, 1):

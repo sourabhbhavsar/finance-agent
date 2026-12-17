@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from finance.agent.tools import execute_tool, tool_schemas
+from finance.agent.sources import as_tool_source
 
 # parents[3] = project root: this file is agent/src/finance/agent/loop.py
 PROMPT_DIR = Path(__file__).resolve().parents[3] / "prompts"
@@ -68,14 +68,7 @@ class AgentRun:
     messages: list = field(default_factory=list, repr=False)   # the complete conversation, for debugging
 
 
-def data_range(con) -> tuple[str, str]:
-    """Return (first month, last month) present in the data, as 'YYYY-MM' strings."""
-    first, last = con.execute(
-        "SELECT strftime(MIN(txn_date), '%Y-%m'), strftime(MAX(txn_date), '%Y-%m') FROM transactions").fetchone()
-    return first, last
-
-
-def load_system_prompt(version: str, con) -> str:
+def load_system_prompt(version: str, first_month: str, last_month: str) -> str:
     """Read prompts/agent_<version>.txt and fill in the data range.
 
     The prompt contains {first_month} and {last_month} placeholders. Filling them from the real data
@@ -85,22 +78,26 @@ def load_system_prompt(version: str, con) -> str:
     path = PROMPT_DIR / f"agent_{version}.txt"
     if not path.exists():
         raise FileNotFoundError(f"No prompt file {path}")
-    first, last = data_range(con)
-    return path.read_text().replace("{first_month}", first).replace("{last_month}", last)
+    return path.read_text().replace("{first_month}", first_month).replace("{last_month}", last_month)
 
 
-def run_agent(question: str, con, *, model: str, prompt_version: str = "v1",
+def run_agent(question: str, tools, *, model: str, prompt_version: str = "v1",
               chat_fn: ChatFn = ollama_tool_chat, max_steps: int = 6) -> AgentRun:
     """Answer one question by letting the model call tools until it is ready to reply.
+
+    `tools` is a tool source (see sources.py): LocalTools, or McpTools talking to the MCP server. For
+    convenience a bare DuckDB connection is also accepted and wrapped in LocalTools.
 
     max_steps limits the number of MODEL CALLS (not tool calls). It protects against a model that keeps
     asking for tools forever, which would otherwise burn time and money.
     """
     started = time.time()
-    schemas = tool_schemas()   # the same tool list is sent on every model call
+    source = as_tool_source(tools)
+    schemas = source.schemas()   # the same tool list is sent on every model call
     # The conversation starts with the rules (system) and the user's question. Everything the model
     # will ever "know" in this run is appended to this list.
-    messages: list = [{"role": "system", "content": load_system_prompt(prompt_version, con)},
+    first_month, last_month = source.data_range()
+    messages: list = [{"role": "system", "content": load_system_prompt(prompt_version, first_month, last_month)},
                       {"role": "user", "content": question}]
     steps: list[Step] = []
 
@@ -121,7 +118,7 @@ def run_agent(question: str, con, *, model: str, prompt_version: str = "v1",
                          "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]})
         # ...then run each requested tool and append the outcome as a "tool" message.
         for call in calls:
-            result, error, _ = execute_tool(con, call["name"], call["arguments"])
+            result, error = source.call(call["name"], call["arguments"])
             steps.append(Step(call["name"], call["arguments"], result, error))
             # On failure the model receives the error text instead of data, so it can correct itself.
             payload = {"error": error} if error else {"result": result}
