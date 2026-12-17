@@ -93,7 +93,10 @@ def run_agent(question: str, tools, *, model: str, prompt_version: str = "v1",
     """
     started = time.time()
     source = as_tool_source(tools)
-    schemas = source.schemas()   # the same tool list is sent on every model call
+    # This loop has no approval step (the graph in graph.py does). So it must NEVER be able to run a tool that
+    # needs one: such tools are not shown to the model, and a request for one is refused below. Without this,
+    # choosing the plain loop would be a way around the gate.
+    schemas = [s for s in source.schemas() if not source.needs_approval(s["function"]["name"])]
     # The conversation starts with the rules (system) and the user's question. Everything the model
     # will ever "know" in this run is appended to this list.
     first_month, last_month = source.data_range()
@@ -118,7 +121,11 @@ def run_agent(question: str, tools, *, model: str, prompt_version: str = "v1",
                          "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}} for c in calls]})
         # ...then run each requested tool and append the outcome as a "tool" message.
         for call in calls:
-            result, error = source.call(call["name"], call["arguments"])
+            if source.needs_approval(call["name"]):
+                result, error = None, (f"{call['name']} changes data and needs approval, which this loop does not "
+                                       "support. Tell the user you cannot make that change here.")
+            else:
+                result, error = source.call(call["name"], call["arguments"])
             steps.append(Step(call["name"], call["arguments"], result, error))
             # On failure the model receives the error text instead of data, so it can correct itself.
             payload = {"error": error} if error else {"result": result}

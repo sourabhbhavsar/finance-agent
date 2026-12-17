@@ -131,20 +131,25 @@ def test_direct_answer_without_tools(con):
 
 
 # ------------------------------------------------------------------ eval scoring
-def test_there_are_28_valid_cases(con):
+def test_there_are_30_valid_cases_28_read_only_and_2_writes(con):
+    from finance.agent.actions import WRITE_TOOL_NAMES
     cases = build_cases(con)
-    assert len(cases) == 28 and len({c.id for c in cases}) == 28
+    assert len(cases) == 30 and len({c.id for c in cases}) == 30
+    assert [c.id for c in cases if c.writes] == ["q29", "q30"]
+    known = set(REGISTRY) | WRITE_TOOL_NAMES                   # write cases may name the approval-gated tool
     for c in cases:
         assert c.kind in ("tools", "no_tool", "unanswerable")
         for tool, _ in c.acceptable:
-            assert tool in REGISTRY
+            assert tool in known
         for alts in c.required:
             for tool, _ in alts:
-                assert tool in REGISTRY
+                assert tool in known
         for group in c.sequence:
-            assert all(t in REGISTRY for t in group)
+            assert all(t in known for t in group)
         if c.kind == "tools":
-            assert (c.acceptable or c.required) and c.facts, c.id
+            assert (c.acceptable or c.required) and (c.facts or c.writes), c.id     # write cases are judged on side effects
+        if c.writes:
+            assert c.expect_write and c.expect_write[0] and c.expect_write[1]
 
 
 def _perfect_run(case: Case) -> AgentRun:

@@ -1,11 +1,13 @@
 """Milestone 6, step 3: where the agent gets its tools from.
 
 WHERE THIS FITS
-  loop.run_agent() needs only three things from "the tools":
-      schemas()            the tool list to show the model
-      call(name, args)     run one tool, get back (result, error)
-      data_range()         first and last month in the data (for the system prompt)
-  Anything with those three methods is a "tool source". There are two:
+  The agent loops need only these things from "the tools":
+      schemas()                  the tool list to show the model (preview tools are NOT in it)
+      call(name, args)           run one tool, get back (result, error)
+      data_range()               first and last month in the data (for the system prompt)
+      needs_approval(name)       True if a person must approve this tool before it runs (Milestone 8)
+      preview(name, args)        what the tool WOULD do, for the approval prompt (Milestone 8)
+  Anything with those methods is a "tool source". There are two:
 
       LocalTools(con)   calls tools.execute_tool() in this process      (what we had before Milestone 6)
       McpTools(...)     talks to the finance MCP server, a child process (Milestone 6)
@@ -13,6 +15,12 @@ WHERE THIS FITS
   The loop does not know or care which one it has. That is the whole point of the seam: the same agent,
   the same prompts and the same evals can run against either, so we can check that moving the tools
   behind MCP changed nothing.
+
+WHICH TOOLS NEED APPROVAL (Milestone 8)
+  A tool needs approval unless it is DECLARED read-only. For MCP that declaration is the tool's `readOnlyHint`
+  annotation, read from tools/list. A tool with no annotation counts as "may change things", so the safe
+  default is to ask. The preview for a write tool comes from its dry-run twin, found through the twin's
+  `_meta {"preview_of": ...}`; the twin is hidden from the model.
 
 THE MCP CLIENT, STEP BY STEP (McpTools)
   with McpTools() as tools:        <- __enter__: spawn `python -m finance.mcp_server` as a child process,
@@ -37,7 +45,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from finance.agent.tools import execute_tool, tool_schemas
+from finance.agent.actions import SPECS, WRITE_TOOL_NAMES, WriteActions
+from finance.agent.tools import REGISTRY, execute_tool, tool_schemas
 
 # parents[2] = the `src` folder: this file is src/finance/agent/sources.py. The server process needs it on
 # its import path to find the `finance` package when the project was not installed with pip.
@@ -45,17 +54,43 @@ SRC_DIR = str(Path(__file__).resolve().parents[2])
 
 
 class LocalTools:
-    """Tools that run inside this process: a thin wrapper over tools.py. Same behavior as before."""
+    """Tools that run inside this process: a thin wrapper over tools.py. Same behavior as before.
 
-    def __init__(self, con) -> None:
+    writes  optional WriteActions. When given, the write tool joins the tool list. It is in-process here, but
+            the interface is identical to the MCP version, so the agent cannot tell the difference.
+    """
+
+    def __init__(self, con, writes: WriteActions | None = None) -> None:
         self.con = con
+        self.writes = writes
 
     def schemas(self) -> list[dict]:
-        return tool_schemas()
+        out = tool_schemas()
+        if self.writes is not None:
+            out += [{"type": "function", "function": {"name": s.name, "description": s.description,
+                                                       "parameters": s.input_schema()}}
+                    for s in SPECS if s.preview_of is None]       # the dry-run twin is not for the model
+        return out
 
     def call(self, name: str, arguments: Any) -> tuple[Any, str | None]:
+        if name in WRITE_TOOL_NAMES:
+            if self.writes is None:
+                return None, f"Unknown tool '{name}'. Available tools: {', '.join(REGISTRY)}."
+            return self.writes.call(name, arguments)
         result, error, _ = execute_tool(self.con, name, arguments)
         return result, error
+
+    def needs_approval(self, name: str) -> bool:
+        """Only an enabled write tool needs approval. Unknown names do not: they just fail with 'Unknown tool'."""
+        return self.writes is not None and any(s.name == name and not s.read_only for s in SPECS)
+
+    def preview(self, name: str, arguments: Any) -> tuple[dict, str | None]:
+        """What `name` would do, via its dry-run twin. Returns (details, error); details is {} if there is no twin."""
+        twin = next((s.name for s in SPECS if s.preview_of == name), None)
+        if twin is None:
+            return {}, None
+        result, error = self.writes.call(twin, arguments)
+        return (result or {}), error
 
     def data_range(self) -> tuple[str, str]:
         """(first month, last month) present in the data, as 'YYYY-MM' strings."""
@@ -75,11 +110,16 @@ def as_tool_source(obj):
 class McpTools:
     """Tools served by the finance MCP server, reached over stdio. Use as a context manager (see module doc)."""
 
-    def __init__(self, *, rules_only: bool = False, server_logs: bool = False, timeout: float = 60.0) -> None:
+    def __init__(self, *, rules_only: bool = False, allow_writes: bool = False, db_path: str | Path | None = None,
+                 server_logs: bool = False, timeout: float = 60.0) -> None:
         self.rules_only = rules_only        # pass --rules-only to the server (ignore stored LLM categories)
+        self.allow_writes = allow_writes    # start the server with --allow-writes (it then offers the write tool)
+        self.db_path = db_path              # the categories file the server reads and writes (None = its default)
         self.server_logs = server_logs      # show the server's stderr (its log lines) in our terminal
         self.timeout = timeout              # seconds to wait for any single request
-        self._schemas: list[dict] = []
+        self._schemas: list[dict] = []      # what the MODEL is shown (dry-run tools excluded)
+        self._read_only: dict[str, bool] = {}   # tool name -> declared read-only? (from the readOnlyHint annotation)
+        self._previews: dict[str, str] = {}     # write tool name -> its dry-run twin (from the twin's _meta)
         self._session = None                # the MCP ClientSession, owned by the background task
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stop: asyncio.Event | None = None
@@ -114,18 +154,33 @@ class McpTools:
         from mcp.client.stdio import stdio_client
 
         args = ["-m", "finance.mcp_server"] + (["--rules-only"] if self.rules_only else [])
+        args += ["--allow-writes"] if self.allow_writes else []
+        args += ["--db", str(self.db_path)] if self.db_path else []
         params = StdioServerParameters(command=sys.executable, args=args, env={"PYTHONPATH": SRC_DIR})
         self._stop = asyncio.Event()
         # The server writes its log lines to stderr. By default we discard them so the CLI output stays clean.
         errlog = sys.stderr if self.server_logs else open(os.devnull, "w")
+        if self.server_logs:
+            try:
+                sys.stderr.fileno()                 # the child process needs a real file to write to
+            except (AttributeError, OSError, ValueError):
+                errlog = open(os.devnull, "w")      # stderr is captured or redirected to something without one: stay quiet
         try:
             async with stdio_client(params, errlog=errlog) as (read, write):      # 1. spawn the child process
                 async with ClientSession(read, write) as session:                 #    and wrap its pipes
                     await session.initialize()                                    # 2. the handshake
                     listed = (await session.list_tools()).tools                   # 3. tools/list, once
-                    self._schemas = [{"type": "function",
-                                      "function": {"name": t.name, "description": t.description or "",
-                                                   "parameters": t.inputSchema}} for t in listed]
+                    for t in listed:
+                        # Annotations tell us what each tool does. Only an explicit readOnlyHint=True counts as
+                        # read-only: a missing annotation means "unknown", and unknown is treated as "may change things".
+                        self._read_only[t.name] = bool(t.annotations and t.annotations.readOnlyHint is True)
+                        twin_of = (t.meta or {}).get("preview_of")
+                        if twin_of:
+                            self._previews[twin_of] = t.name          # a dry-run twin: remember it, hide it from the model
+                        else:
+                            self._schemas.append({"type": "function",
+                                                  "function": {"name": t.name, "description": t.description or "",
+                                                               "parameters": t.inputSchema}})
                     self._session = session
                     self._ready.set()
                     await self._stop.wait()                                       # serve calls until __exit__
@@ -155,6 +210,19 @@ class McpTools:
         if reply.isError:
             return None, text                # the server's readable error message, for the model to act on
         return json.loads(text), None
+
+    def needs_approval(self, name: str) -> bool:
+        """True for a tool the server did NOT declare read-only. Unknown names do not need approval: they just
+        come back as 'Unknown tool' errors."""
+        return name in self._read_only and not self._read_only[name]
+
+    def preview(self, name: str, arguments: Any) -> tuple[dict, str | None]:
+        """What `name` would do, via its dry-run twin. Returns (details, error); details is {} if there is no twin."""
+        twin = self._previews.get(name)
+        if twin is None:
+            return {}, None
+        result, error = self.call(twin, arguments)
+        return (result or {}), error
 
     def data_range(self) -> tuple[str, str]:
         """Ask the server (via monthly_spend) which months exist: this process has no access to the data itself."""

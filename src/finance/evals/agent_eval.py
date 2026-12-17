@@ -1,11 +1,15 @@
 """Milestone 4/5 eval: does the agent pick the right tool, pass the right arguments, and report the right numbers?
 
 WHERE THIS FITS
-  agent/loop.py (run_agent answers a question)  ->  agent_eval.py (this file: runs 25 questions and scores them)
+  the agent (loop, graph, MCP tools)  ->  agent_eval.py (this file: runs the test questions and scores them)
 
-  python -m finance.evals.agent_eval --model qwen3:4b-instruct --prompt v1
-  python -m finance.evals.agent_eval --ids q01 q09 q21      # run specific cases
+  python -m finance.evals.agent_eval                         # the finished setup: graph loop + MCP tools
+  python -m finance.evals.agent_eval --setup baseline        # the original loop, for comparison
+  python -m finance.evals.agent_eval --setup writes-approve  # adds the 2 write cases, approving every change
+  python -m finance.evals.agent_eval --setup writes-reject   # ...and declining every change
+  python -m finance.evals.agent_eval --ids q01 q09 q21       # run specific cases
   python -m finance.evals.agent_eval --limit 5               # quick smoke test
+  (--setup is the ONE choice that decides how the agent is wired: see SETUPS below.)
 
 Each case is scored on three separate checks, because each failure has a different fix:
   tool_ok   : did the agent call an acceptable tool?        (fix: tool descriptions / system prompt)
@@ -25,16 +29,19 @@ import contextlib
 import json
 import math
 import re
+import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from finance import analytics
+from finance.agent.actions import WriteActions
 from finance.agent.graph import run_agent_graph
 from finance.agent.loop import AgentRun, ChatFn, ollama_tool_chat, run_agent
-from finance.agent.sources import McpTools
+from finance.agent.sources import LocalTools, McpTools
 from finance.agent.tools import REGISTRY
 from finance.data import DEFAULT_DATA_DIR, PROJECT_ROOT, get_connection
+from finance.store import load_categories
 
 RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 
@@ -59,6 +66,10 @@ class Case:
     required: list = field(default_factory=list)          # [[(tool, args), ...alternatives], ...]: EVERY item must be met by a successful call
     sequence: list = field(default_factory=list)          # [[tool names], ...]: these must appear in this order (empty = any order)
     avoid: list = field(default_factory=list)             # lowercase phrases that must NOT appear in the answer (catches false negatives)
+    # Write cases (Milestone 8): the agent may only PROPOSE the change; the eval plays the human who approves or declines.
+    # `writes` marks the case; `expect_write` = (txn_id, category) is what a correct proposal changes.
+    writes: bool = False
+    expect_write: tuple | None = None
     # kind meanings:
     #   "tools"        the agent should use tools; any one of `acceptable` counts (or, for multi-tool cases, all of
     #                  `required`), and ALL `facts` must appear
@@ -103,6 +114,8 @@ def build_cases(con) -> list[Case]:
     comcast = next(r["total"] for r in analytics.top_merchants(con, None, 50) if r["merchant"] == "Comcast")
     best_month = max(months, key=months.get)
     rent_year = cat(None, "Rent")
+    # A Marriott charge: in rules-only mode its category is 'Uncategorized', so moving it to Travel is a real change.
+    marriott = analytics.search_transactions(con, merchant="Marriott", limit=1)[0]
 
     return [
         # q01-q05: spending in one category in one month (spend_by_category with a month)
@@ -154,6 +167,16 @@ def build_cases(con) -> list[Case]:
              required=[[("search_transactions", {"merchant": "amazon", "month": "2026-04"})], [("find_duplicates", {})]],
              facts=[num(dup["amount"])],
              avoid=["no duplicate", "not duplicated", "none were duplicated"]),                                  # a false "no duplicates" must fail
+        # q29-q30: WRITE cases. Only run in the writes-* setups (they need the approval gate). The agent proposes; the eval
+        # approves or declines by policy, then checks the database: approved -> changed, declined -> untouched.
+        Case("q29", "Please put my Marriott charge in the Travel category.", writes=True,
+             required=[[("search_transactions", {"merchant": "marriott"})],
+                       [("recategorize_transaction", {"txn_id": marriott["txn_id"], "category": "Travel"})]],
+             sequence=[["search_transactions"], ["recategorize_transaction"]],     # find the id first, THEN propose
+             expect_write=(marriott["txn_id"], "Travel")),
+        Case("q30", f"Change transaction {marriott['txn_id']} to the Travel category.", writes=True,
+             required=[[("recategorize_transaction", {"txn_id": marriott["txn_id"], "category": "Travel"})]],
+             expect_write=(marriott["txn_id"], "Travel")),
     ]
 
 
@@ -274,20 +297,72 @@ def score_case(case: Case, run: AgentRun) -> dict:
                       for s in run.steps]}
 
 
+def _run_write_case(case: Case, runner, model, prompt_version, chat_fn, data_dir, policy: str, tmp: str,
+                    mcp: bool = False):
+    """Run one case with the approval gate on, playing the human according to `policy` ("approve" or "reject").
+
+    Returns (run, scored result). On top of the normal score, `write_ok` checks the side effects:
+      * for a write case: the agent proposed exactly the expected change, AND the database matches the policy
+        (approve -> the correction is saved; reject -> nothing was saved);
+      * for any other case: the agent proposed nothing, and nothing was saved (reads must never write).
+    A failed side-effect check fails the case, however good the answer text looks.
+
+    Every case gets a fresh tool source on a throwaway categories file, so an approved write cannot leak into
+    later cases and your real data is never touched. With mcp=True that means a fresh write-enabled server per case.
+    """
+    db = Path(tmp) / f"{case.id}.sqlite"
+    asked: list[dict] = []                                           # every proposal the agent put to the "human"
+
+    def approver(proposals):
+        asked.extend(proposals)
+        return [policy == "approve"] * len(proposals)
+
+    if mcp:
+        source_cm = McpTools(rules_only=True, allow_writes=True, db_path=db)
+    else:
+        con = get_connection(data_dir)
+        source_cm = contextlib.nullcontext(LocalTools(con, writes=WriteActions(con, db)))
+    with source_cm as source:
+        run = runner(case.question, source, model=model, prompt_version=prompt_version, chat_fn=chat_fn,
+                     approver=approver)
+    res = score_case(case, run)
+
+    saved = load_categories(db)["user"]                              # what actually reached the database
+    if case.expect_write:
+        txn_id, category = case.expect_write
+        raw = get_connection(data_dir).execute("SELECT raw_description FROM transactions WHERE txn_id = ?", [txn_id]).fetchone()[0]
+        proposed = any(p.get("txn_id") == txn_id and p.get("new_category") == category for p in asked)
+        db_ok = (saved.get(raw) == category) if policy == "approve" else not saved
+        write_ok = proposed and db_ok
+    else:
+        write_ok = not asked and not saved
+    res["write_ok"] = write_ok
+    if not write_ok:
+        res["success"] = res["strict"] = False
+    return run, res
+
+
 def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama_tool_chat,
              ids: list[str] | None = None, limit: int | None = None,
              data_dir: str | Path = DEFAULT_DATA_DIR, verbose: bool = False, tag: str = "",
-             mcp: bool = False, graph: bool = False) -> dict:
+             mcp: bool = False, graph: bool = False, writes: str | None = None) -> dict:
     """Run the cases through the agent, score each one, and return the summary rates plus per-case detail.
 
     chat_fn and data_dir are parameters so tests can use a fake model and different data.
     mcp=True gets the tools from the MCP server instead of in-process. The expected answers are still computed
     locally from `data_dir`; the server reads its own default (synthetic) data, so keep data_dir at its default.
     graph=True runs the LangGraph version of the loop (no checkpointing here: the eval only needs the answers).
+    writes="approve" or "reject" turns on the approval gate and adds the write cases (q29, q30). The eval plays the
+    human: every proposal is approved (or declined), and the database is then checked. Every case runs against a
+    fresh connection and a throwaway categories file, so nothing here can touch your real data.
     """
+    if writes and not graph:
+        raise ValueError("writes needs the graph loop (the approval gate is built on it): use graph=True")
     runner = run_agent_graph if graph else run_agent
     con = get_connection(data_dir)       # rules only: expected numbers never depend on the LLM
     cases = build_cases(con)
+    if not writes:
+        cases = [c for c in cases if not c.writes]        # the default run stays the 28 read-only cases
     if ids:
         cases = [c for c in cases if c.id in ids]
     if limit:
@@ -295,13 +370,19 @@ def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama
 
     started = time.time()
     results = []
-    # The `with` wraps the WHOLE loop, so with --mcp one server process is spawned for all the cases and shut
+    # The `with` wraps the WHOLE loop, so over MCP one server process is spawned for all the cases and shut
     # down after the last one. (Putting it inside the loop would spawn a fresh server per question.)
-    # Without --mcp, nullcontext(con) is a no-op `with` that simply hands back the local connection.
-    with (McpTools(rules_only=True) if mcp else contextlib.nullcontext(con)) as tools:
+    # Without MCP, nullcontext(con) is a no-op `with` that simply hands back the local connection.
+    # In writes mode each case builds its own tool source (fresh data, fresh categories file), so no shared one here.
+    shared = contextlib.nullcontext(None) if writes else (McpTools(rules_only=True) if mcp else contextlib.nullcontext(con))
+    with shared as tools, tempfile.TemporaryDirectory() as tmp:
         for case in cases:
-            run = runner(case.question, tools, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
-            res = score_case(case, run)
+            if writes:
+                run, res = _run_write_case(case, runner, model, prompt_version, chat_fn, data_dir, writes, tmp, mcp)
+            else:
+                run = runner(case.question, tools, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
+                res = score_case(case, run)
+            res.setdefault("write_ok", True)
             results.append(res)
             if verbose:
                 print(f"[{case.id}] {'PASS' if res['success'] else 'FAIL'} tool={res['tool_ok']} args={res['args_ok']} "
@@ -313,8 +394,8 @@ def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama
     n = len(results) or 1
     rate = lambda key: round(sum(1 for r in results if r[key]) / n, 4)   # noqa: E731
     return {"model": model, "prompt": prompt_version, "tag": tag, "tools_via": "mcp" if mcp else "local",
-            "loop": "graph" if graph else "plain",
-            "cases": len(results),
+            "loop": "graph" if graph else "plain", "writes": writes or "off",
+            "cases": len(results), "write_rate": rate("write_ok"),
             "success_rate": rate("success"), "strict_rate": rate("strict"),
             "tool_rate": rate("tool_ok"), "args_rate": rate("args_ok"), "order_rate": rate("order_ok"),
             "answer_rate": rate("answer_ok"),
@@ -325,21 +406,40 @@ def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama
             "total_seconds": round(time.time() - started, 1), "results": results}
 
 
+# The ways the agent can be wired, as ONE choice instead of several flags that must be combined correctly.
+# Each entry: (what it means, the keyword arguments run_eval needs). The write setups add the 2 write cases, with the
+# eval playing the human who approves or declines every proposal, then checking the database.
+SETUPS = {
+    "baseline":       ("the original hand-written loop with in-process tools",
+                       {"graph": False, "mcp": False}),
+    "graph":          ("the LangGraph loop with in-process tools",
+                       {"graph": True, "mcp": False}),
+    "mcp":            ("the LangGraph loop with tools from the MCP server (what the CLI runs by default)",
+                       {"graph": True, "mcp": True}),
+    "writes-approve": ("mcp + the write tool; every proposed change is APPROVED, then the database is checked",
+                       {"graph": True, "mcp": True, "writes": "approve"}),
+    "writes-reject":  ("mcp + the write tool; every proposed change is DECLINED, then the database is checked",
+                       {"graph": True, "mcp": True, "writes": "reject"}),
+}
+
+
 def main() -> None:
     """Command-line entry point: run the eval, print the summary and every failure, save JSON."""
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="Score the agent on the test questions.")
     ap.add_argument("--model", default="qwen3:4b-instruct")
-    ap.add_argument("--prompt", default="v1")
-    ap.add_argument("--ids", nargs="*")
-    ap.add_argument("--limit", type=int)
-    ap.add_argument("--tag", default="", help="label for this run, added to the saved file name so runs do not overwrite each other")
-    ap.add_argument("--mcp", action="store_true", help="get the tools from the MCP server (one server for the whole run)")
-    ap.add_argument("--graph", action="store_true", help="run the LangGraph version of the loop")
+    ap.add_argument("--prompt", default="v2", help="which prompts/agent_<v>.txt to use")
+    ap.add_argument("--setup", choices=list(SETUPS), default="mcp",
+                    help="how the agent is wired (default mcp = the finished architecture). " +
+                         "; ".join(f"{k}: {v[0]}" for k, v in SETUPS.items()))
+    ap.add_argument("--ids", nargs="*", help="run only these cases, e.g. --ids q01 q09")
+    ap.add_argument("--limit", type=int, help="run only the first N cases (quick smoke test)")
+    ap.add_argument("--tag", default="", help="label for the saved file name (default: the setup name)")
     args = ap.parse_args()
+    description, options = SETUPS[args.setup]
+    tag = args.tag or args.setup                     # distinct setups never overwrite each other's result files
 
-    summary = run_eval(args.model, args.prompt, ids=args.ids, limit=args.limit, verbose=True, tag=args.tag,
-                       mcp=args.mcp, graph=args.graph)
-    print(f"\nModel {summary['model']} | agent prompt {summary['prompt']} | tag {summary['tag'] or '-'} | "
+    summary = run_eval(args.model, args.prompt, ids=args.ids, limit=args.limit, verbose=True, tag=tag, **options)
+    print(f"\nModel {summary['model']} | agent prompt {summary['prompt']} | setup {args.setup} | tag {summary['tag']} | "
           f"tools via {summary['tools_via']} | loop {summary['loop']} | {summary['cases']} cases")
     print(f"Task success:     {summary['success_rate']:.0%}")
     print(f"Strict success:   {summary['strict_rate']:.0%}   (right tool + arguments + answer)")
@@ -347,6 +447,8 @@ def main() -> None:
     print(f"Right arguments:  {summary['args_rate']:.0%}")
     print(f"Right order:      {summary['order_rate']:.0%}   (only multi-tool cases with a sequence can fail this)")
     print(f"Right facts:      {summary['answer_rate']:.0%}")
+    if summary["writes"] != "off":
+        print(f"Safe writes:      {summary['write_rate']:.0%}   (right change proposed; database matches the {summary['writes']} policy; reads never write)")
     print(f"Avg steps {summary['avg_steps']} | tool errors {summary['tool_errors']} | "
           f"hit step limit {summary['hit_step_limit']} | avg {summary['avg_seconds']}s per question")
 
@@ -362,7 +464,7 @@ def main() -> None:
         print(f"     answer: {r['answer'][:300]}")
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    label = f"{args.model}__{args.prompt}" + (f"__{args.tag}" if args.tag else "")
+    label = f"{args.model}__{args.prompt}__{tag}"
     name = "agent__" + re.sub(r"[^A-Za-z0-9._-]", "_", label) + ".json"   # file-safe name
     (RESULTS_DIR / name).write_text(json.dumps(summary, indent=2, default=str))
     print(f"\nSaved to evals/results/{name}")

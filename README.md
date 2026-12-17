@@ -50,7 +50,7 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 | 5 | Question-answer evals | ✅ |
 | 6 | MCP server for the data layer | ✅ (resources still to add) |
 | 7 | Rebuild in LangGraph with state | 🚧 graph, state, checkpoints and pause/resume done; verify step to do |
-| 8 | Human approval for write actions | ⏳ |
+| 8 | Human approval for write actions | ✅ |
 | 9 | Prompt-injection test | ⏳ |
 
 ## 📊 Results so far
@@ -163,7 +163,7 @@ The agent now gets its tools from the server instead of importing them.
 - **Sync agent, async SDK.** The MCP client SDK is `asyncio`; my agent loop is plain synchronous code. Rather than rewrite the loop, the client runs on a background thread with its own event loop, and `call()` hands each request across and waits. One long-lived task owns the whole connection because the SDK requires the task that opened it to close it.
 - **One server per eval run, not per question.** The `with` wraps the whole eval loop, so one server process serves all 28 cases.
 - **Failure must not hang.** If the server can't start, `__enter__` raises a clear error instead of waiting forever, and a call after shutdown returns "The MCP server is not connected."
-- **The server shouldn't see more than it needs.** The client passes only `PYTHONPATH` to the child process, and the server's log lines go to stderr, hidden by default and shown with `--server-logs`.
+- **The server shouldn't see more than it needs.** The client passes only `PYTHONPATH` to the child process, and the server's log lines go to stderr, hidden by default and shown with `--verbose`.
 - **Tests prove parity.** The MCP tools are checked against the local ones for the same tool names, the same data range and identical results, plus an end-to-end agent run with a scripted fake model, so no Ollama is needed in tests (104 tests passing).
 
 Still to do for this milestone: add MCP **resources** (the schema and the category list), which are read-only context rather than callable tools.
@@ -222,24 +222,79 @@ The agent loop from milestone 4 is now also a **LangGraph graph**. The old loop 
 - **Edges hold the control flow.** The `if`/`continue` logic became two conditional edges: after `call_model`, go to `run_tools` if the model asked for tools, otherwise end; after `run_tools`, go back to the model unless the step limit was hit.
 - **Closures keep the state small.** `tools`, `model`, `chat_fn` and `max_steps` are captured by the node functions instead of being stored in state. State should hold only what changes during a run.
 - **The step limit is still mine.** `max_steps` counts *model* calls, exactly as in the old loop. LangGraph's own `recursion_limit` is just a backstop.
-- **Checkpointing = progress you can inspect.** After every node, the state is written to SQLite (`data/derived/checkpoints.sqlite`, git-ignored), keyed by a `thread_id`. Afterwards I can list every saved step of a run (`--show-history`) and see which node ran, what was next, and how much state existed.
+- **Checkpointing = progress you can inspect.** After every node, the state is written to SQLite (`data/derived/checkpoints.sqlite`, git-ignored), keyed by a `thread_id`. Afterwards I can list every saved step of a run (`--verbose`) and see which node ran, what was next, and how much state existed.
 - **Interrupts are the basis of human approval.** The graph can be compiled to pause *before* a node (`interrupt_before=["run_tools"]`) and be resumed later. Tests show a run paused before tools can be resumed, even through a brand-new graph object, because the state is in the database, not in memory. This is what milestone 8 (approval for write actions) will be built on.
 - **Same inputs, same outputs.** `run_agent_graph()` is a drop-in for `run_agent()` and returns the same `AgentRun`, so the CLI and the evals can run either one, with local or MCP tools.
 - **Tests compare graph to loop.** Eight tests check that the graph behaves like the loop on a tool-then-answer run, error feedback, the step limit and a direct answer, plus that every node is checkpointed and a paused run can be resumed (112 tests passing).
 
 **Try it**
 ```bash
-# Run the graph and list the saved checkpoints afterwards
-python -m finance.agent "How much did I spend on food in October?" --graph --show-history
+# The graph loop with MCP tools is the default; --verbose also lists the saved checkpoints
+python -m finance.agent "How much did I spend on food in October?" --verbose
 
-# Graph + MCP tools together
-python -m finance.agent "Top 3 merchants?" --graph --mcp --rules-only
+# Same thing with the tools running inside the process (no MCP server)
+python -m finance.agent "Top 3 merchants?" --local
 
 # Score the graph against the same 28 cases
-python -m finance.evals.agent_eval --prompt v2 --graph --tag graph-v1
+python -m finance.evals.agent_eval --setup graph
 ```
 
 **Still to do for this milestone:** add the **verify node** that checks every number in the answer against the tool output (the guardrail against invented numbers), and show a run being resumed after killing the process.
+
+### Milestone 8: Human approval for write actions
+
+Until now the agent could only *read*. Milestone 8 adds the first tool that **changes data**, `recategorize_transaction` ("put my Marriott charge in Travel"), and makes sure it can never run without a person saying yes.
+
+**The graph gained an approval node**
+```
+              ┌────────────┐  read-only tools   ┌───────────┐
+   START ───▶ │ call_model │ ─────────────────▶ │ run_tools │ ──▶ back to call_model
+              └────────────┘                    └───────────┘
+                    │  │                              ▲
+     no tool calls  │  │ a WRITE was requested        │ reads in the same batch continue
+                    ▼  ▼                              │
+                  END  ┌──────────┐ ─────────────────┘
+                       │ approval │  pauses with interrupt() until a person says yes or no
+                       └──────────┘
+```
+
+**What changed in the code**
+
+| File | Change |
+|------|--------|
+| `src/finance/agent/actions.py` *(new)* | The write toolset: `recategorize_transaction` plus a read-only dry-run twin, `preview_recategorize_transaction`. Validates, previews and applies the change. |
+| `src/finance/mcp_server/server.py`, `__main__.py` | The server is **read-only by default**. Writes are only published with `--allow-writes`. Every tool now carries MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). |
+| `src/finance/agent/graph.py` | New `approval` node, a router that sends any gated call there, `interrupt()` to pause, `Command(resume=...)` to continue, and `resume_agent_graph()` to finish a paused run. |
+| `src/finance/agent/sources.py` | Tool sources now answer `needs_approval(name)` and `preview(...)`. The MCP client derives both from the server's annotations. |
+| `src/finance/agent/loop.py` | The plain loop hides and refuses gated tools, so choosing it is no way around the gate. |
+| `src/finance/agent/cli.py` | Finished setup with no flags: graph + MCP + checkpoints, a `y/N` prompt on the terminal, and `--resume <thread id>` for runs that paused. Rare settings moved to environment variables. |
+| `src/finance/evals/agent_eval.py` | One `--setup` choice replaces many flags. Two write cases (q29, q30) run in the `writes-approve` and `writes-reject` setups and check the database afterwards. |
+| `tests/` | New `test_approval.py`, `test_mcp_writes.py`, `test_write_eval.py` and `test_cli.py` (175 tests passing). |
+
+**What I learned**
+- **Least privilege, in layers.** Read-only is the default at every level: the server doesn't even *list* the write tool unless started with `--allow-writes`, the model only sees it when writes are on, and the graph won't run it without approval. Each layer stays safe even if another is skipped. In particular, the server **re-validates the write itself** and doesn't trust that a preview or an approval happened. A server can't assume every client has an approval step.
+- **A guardrail in code, not in the prompt.** Telling the model "ask before you write" is only a request. The approval node is a **hard gate**: the router sends every gated call there, and it's the only place a gated tool can run. The tool description even tells the model *not* to ask for confirmation in words, because the system already shows an approval prompt.
+- **Don't hard-code tool names in the gate.** The gate asks `needs_approval(name)`, which is true for any tool **not declared read-only**. For MCP that comes from the server's `readOnlyHint` annotation. **Unknown or unannotated means ask**, so a new tool is gated until someone says otherwise.
+- **Dry run, then commit.** Every write has a read-only preview twin. The approval prompt shows the person the *real* effect (current category, new category and how many transactions change) before anything happens. The preview tool is hidden from the model using `_meta`, MCP's slot for custom metadata.
+- **Approve the real effect, not just the row you saw.** Corrections are stored per raw description, so fixing one Amazon charge fixes every transaction with that exact description. The preview reports that count so the person approves what will actually happen.
+- **`interrupt()` is a pause button, not a prompt.** A node calls `interrupt(payload)`: the graph saves its state and stops, handing the payload to the caller. Later `invoke(Command(resume=answer))` continues from that exact point, and `interrupt()` returns `answer` *inside the node*. Because the state lives in the SQLite checkpoint, a paused run survives a restart, even with a brand-new process and a fresh MCP server. In a terminal you answer `y/N`. With no terminal (piped output) the run simply pauses and prints the `--resume` command.
+- **Default deny.** Only an explicit `True` approves. A missing, malformed or wrong-length answer counts as "declined".
+- **A rejected request is a normal outcome.** The model is told the change was declined and the database is untouched. Reads in the same batch still run.
+- **Bad requests never bother a human.** An invalid write (unknown transaction, unknown category, already in that category) comes back to the model as a readable error and never reaches the approval prompt.
+- **Idempotent writes.** Applying the same change twice is harmless, so a retry after a crash can't corrupt anything.
+- **One process owns the data.** The server both reads and writes, so a change is visible to the very next read, with no stale copy anywhere.
+- **Evals must cover writes too.** The write cases check the *database*, not just the answer text: an approved change must appear, a declined one must leave the data untouched, and a read-only question must never trigger a write proposal. Each case gets a fresh database.
+
+**Try it**
+```bash
+python -m finance.agent "Put my Marriott charge in the Travel category"   # shows what will change, asks y/N
+python -m finance.agent --resume <thread id>                              # finish a run that paused
+python -m finance.agent "..." --read-only                                 # the write tool isn't offered at all
+python -m finance.evals.agent_eval --setup writes-approve                 # the 2 write cases, approving
+python -m finance.evals.agent_eval --setup writes-reject                  # ...and declining
+```
+
+*Not yet shown here:* a results table for the two write cases. The write eval setups exist, but I haven't recorded their pass rate in this README yet.
 
 ---
 
@@ -268,17 +323,26 @@ python -m finance.agent "How much did I spend on food in October?"
 
 The categorization and agent evals live in `src/finance/evals/`.
 
-**Ask the agent a question, with tools served over MCP:**
+**How the agent runs by default** (no flags): the LangGraph loop, tools served by the MCP server, a checkpoint saved after every step, and the one write action available but always behind a `y/N` prompt.
 
 ```bash
-python -m finance.agent "How much did I spend on food in October?" --mcp --rules-only
+python -m finance.agent "How much did I spend on food in October?"
+python -m finance.agent "Put my Marriott charge in the Travel category"   # asks before changing anything
+python -m finance.agent --resume <thread id>                              # finish a run that was paused
 ```
 
-**Run the eval against the MCP server** (one server for the whole run):
+The only flags are `--model`, `--resume`, `--read-only` (no write action), `--local` (tools in-process, for debugging) and `--verbose` (server logs and checkpoints). Settings that rarely change are environment variables: `FINANCE_PROMPT`, `FINANCE_MAX_STEPS`, `FINANCE_RULES_ONLY=1`, `FINANCE_CHECKPOINT_DB`.
+
+**Run the eval.** One choice, `--setup`, decides how the agent is wired (default `mcp`, one server for the whole run):
 
 ```bash
-python -m finance.evals.agent_eval --prompt v2 --mcp --tag mcp-v1
+python -m finance.evals.agent_eval                          # graph loop + MCP tools
+python -m finance.evals.agent_eval --setup baseline         # the original loop, for comparison
+python -m finance.evals.agent_eval --setup writes-approve   # adds the 2 write cases, approving every change
+python -m finance.evals.agent_eval --setup writes-reject    # ...and declining every change
 ```
+
+Each setup saves its own result file, so runs never overwrite each other.
 
 **Inspect the MCP server** (needs Node.js):
 
@@ -301,7 +365,7 @@ npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
 │   ├── analytics.py    # deterministic analytics functions
 │   ├── categorize.py   # LLM categorization (Pydantic-validated)
 │   ├── store.py        # SQLite storage
-│   ├── agent/          # tools, plain loop, LangGraph graph, tool sources (local or MCP client), CLI
+│   ├── agent/          # tools, write actions, plain loop, LangGraph graph + approval gate, tool sources, CLI
 │   ├── mcp_server/     # MCP server exposing the tools over stdio
 │   └── evals/          # categorization + agent evals
 ├── evals/results/      # recorded eval runs
@@ -321,7 +385,7 @@ npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
 
 - **6. MCP (finish):** add resources (schema, category list) to the server.
 - **7. LangGraph (finish):** a verify node that checks every number in the answer against tool output, and a kill-and-resume demo.
-- **8. Human approval:** an `update_category` write tool that pauses for a yes/no.
+- **8. Human approval (finish):** record the pass rate for the two write cases.
 - **9. Prompt injection:** a hostile transaction description as a permanent regression test.
 
 ---
