@@ -1,0 +1,354 @@
+"""Milestone 4/5 eval: does the agent pick the right tool, pass the right arguments, and report the right numbers?
+
+WHERE THIS FITS
+  agent/loop.py (run_agent answers a question)  ->  agent_eval.py (this file: runs 25 questions and scores them)
+
+  python -m finance.evals.agent_eval --model qwen3:4b-instruct --prompt v1
+  python -m finance.evals.agent_eval --ids q01 q09 q21      # run specific cases
+  python -m finance.evals.agent_eval --limit 5               # quick smoke test
+
+Each case is scored on three separate checks, because each failure has a different fix:
+  tool_ok   : did the agent call an acceptable tool?        (fix: tool descriptions / system prompt)
+  args_ok   : did a call have the right arguments?          (fix: parameter descriptions, validation messages)
+  answer_ok : does the final answer contain the right facts? (fix: prompt, or the model's faithfulness)
+
+Expected values are computed live from the analytics functions (which have their own unit tests), on the
+rules-only connection so the numbers never depend on LLM categorization. So this eval checks that the agent
+chooses tools well and reports results faithfully. It does not re-test the arithmetic.
+
+Reading order: Case -> build_cases -> the scoring helpers -> score_case -> run_eval -> main.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from finance import analytics
+from finance.agent.loop import AgentRun, ChatFn, ollama_tool_chat, run_agent
+from finance.agent.tools import REGISTRY
+from finance.data import DEFAULT_DATA_DIR, PROJECT_ROOT, get_connection
+
+RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
+
+MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july",
+               "august", "september", "october", "november", "december"]
+# Words that suggest the agent declined to answer. A crude keyword check, used only for the two
+# "should refuse" cases (q21, q22).
+REFUSAL_PHRASES = ["can't", "cannot", "can not", "unable", "don't have", "do not have", "not able",
+                   "no information", "not available", "unavailable", "isn't available", "don’t have",
+                   "can’t", "not something", "outside", "only help", "only answer"]
+
+
+@dataclass
+class Case:
+    """One test question and what a correct run looks like."""
+    id: str                                               # "q01" ... "q25"
+    question: str                                         # exactly what the user asks
+    kind: str = "tools"                                   # "tools", "no_tool" or "unanswerable"
+    acceptable: list = field(default_factory=list)        # [(tool_name, {expected args subset}), ...]
+    facts: list = field(default_factory=list)             # [{"num": 1.0} or {"text": ["alt1", "alt2"]}, ...]
+    # Multi-tool cases use these three instead of `acceptable`:
+    required: list = field(default_factory=list)          # [[(tool, args), ...alternatives], ...]: EVERY item must be met by a successful call
+    sequence: list = field(default_factory=list)          # [[tool names], ...]: these must appear in this order (empty = any order)
+    avoid: list = field(default_factory=list)             # lowercase phrases that must NOT appear in the answer (catches false negatives)
+    # kind meanings:
+    #   "tools"        the agent should use tools; any one of `acceptable` counts (or, for multi-tool cases, all of
+    #                  `required`), and ALL `facts` must appear
+    #   "no_tool"      unrelated question: the agent must call NO tools and must decline
+    #   "unanswerable" related but not answerable from the data (e.g. bank balance): must decline
+
+
+def _month_alts(month: str) -> list[str]:
+    """Ways a model might write a month in prose: '2026-08', 'august 2026', 'august'."""
+    name = MONTH_NAMES[int(month[5:]) - 1]
+    return [month, f"{name} {month[:4]}", name]
+
+
+def build_cases(con) -> list[Case]:
+    """28 questions with expected tools and facts, computed from the (unit-tested) analytics functions.
+
+    q01-q25 are single-tool or decline cases; q26-q28 need several tools (see Case.required / sequence / avoid).
+    """
+    def cat(month, category):
+        """Total spend for one category in one month (month=None for the whole period)."""
+        return next(r["total"] for r in analytics.spend_by_category(con, month) if r["category"] == category)
+
+    months = {r["month"]: r["total"] for r in analytics.monthly_spend(con)}
+    # Tiny helpers to write facts compactly: num(1.5) = "answer must contain the number 1.5",
+    # text("a", "b") = "answer must contain 'a' or 'b'". total_tools(m) = the tools that can answer
+    # "total spending in month m".
+    num = lambda v: {"num": float(v)}                     # noqa: E731
+    text = lambda *alts: {"text": [a.lower() for a in alts]}  # noqa: E731
+    total_tools = lambda m: [("monthly_spend", {}), ("month_over_month", {"month": m})]  # noqa: E731
+
+    # Ground truth for the cases below, all computed by calling the analytics functions directly.
+    mom_aug = analytics.month_over_month(con, "2026-08")
+    mom_nov = analytics.month_over_month(con, "2026-11")
+    top3 = analytics.top_merchants(con, None, 3)
+    top_nov = analytics.top_merchants(con, "2026-11", 1)[0]
+    top5_jul = analytics.top_merchants(con, "2026-07", 5)
+    gym = next(r for r in analytics.find_subscriptions(con) if r["merchant"] == "Gym Membership")
+    dup = analytics.find_duplicates(con)[0]
+    unusual = analytics.find_unusual_charges(con)
+    united = next(r for r in unusual if r["merchant"] == "United Airlines")
+    wf = analytics.search_transactions(con, merchant="Whole Foods", month="2026-03", limit=20)
+    comcast = next(r["total"] for r in analytics.top_merchants(con, None, 50) if r["merchant"] == "Comcast")
+    best_month = max(months, key=months.get)
+    rent_year = cat(None, "Rent")
+
+    return [
+        # q01-q05: spending in one category in one month (spend_by_category with a month)
+        Case("q01", "How much did I spend on groceries in October 2026?", acceptable=[("spend_by_category", {"month": "2026-10"})], facts=[num(cat("2026-10", "Groceries"))]),
+        Case("q02", "What was my transport spending in March 2026?", acceptable=[("spend_by_category", {"month": "2026-03"})], facts=[num(cat("2026-03", "Transport"))]),
+        Case("q03", "How much did I pay for utilities in January 2026?", acceptable=[("spend_by_category", {"month": "2026-01"})], facts=[num(cat("2026-01", "Utilities"))]),
+        Case("q04", "What did I spend on subscriptions in November 2026?", acceptable=[("spend_by_category", {"month": "2026-11"})], facts=[num(cat("2026-11", "Subscriptions"))]),
+        Case("q05", "How much was my rent in February 2026?", acceptable=[("spend_by_category", {"month": "2026-02"})], facts=[num(cat("2026-02", "Rent"))]),
+        # q06-q09: monthly totals, month-over-month change, and the highest month
+        Case("q06", "How much did I spend in total in August 2026?", acceptable=total_tools("2026-08"), facts=[num(months["2026-08"])]),
+        Case("q07", "What was my total spending in December 2025?", acceptable=total_tools("2025-12"), facts=[num(months["2025-12"])]),
+        Case("q08", "How did my spending in August 2026 change compared with July?", acceptable=[("month_over_month", {"month": "2026-08"})], facts=[num(mom_aug["change"]), num(mom_aug["change_pct"])]),
+        Case("q09", "Which month did I spend the most?", acceptable=[("monthly_spend", {})], facts=[text(*_month_alts(best_month))]),
+        # q10-q12: top merchants (overall, one month, one month with a limit)
+        Case("q10", "Who are my top 3 merchants overall?", acceptable=[("top_merchants", {"limit": 3})], facts=[text(r["merchant"]) for r in top3]),
+        Case("q11", "Who was my biggest merchant in November 2026, and how much did I spend there?", acceptable=[("top_merchants", {"month": "2026-11"})], facts=[text(top_nov["merchant"]), num(top_nov["total"])]),
+        Case("q12", "List my top 5 merchants in July 2026.", acceptable=[("top_merchants", {"month": "2026-07"})], facts=[text(r["merchant"]) for r in top5_jul]),
+        # q13-q15: subscriptions (which ones, when one started, what one costs)
+        Case("q13", "Which subscriptions do I have?", acceptable=[("find_recurring_charges", {})], facts=[text(n) for n in ("Netflix", "Spotify", "Claude Pro", "NYT Digital")]),
+        Case("q14", "When did my Claude Pro subscription start?", acceptable=[("find_recurring_charges", {})], facts=[text(*_month_alts("2026-05"))]),
+        Case("q15", "How much do I pay each month for the gym?", acceptable=[("find_recurring_charges", {}), ("search_transactions", {"merchant": "gym"})], facts=[num(gym["avg_monthly"])]),
+        # q16-q18: the planted duplicate charge and the large one-off charges
+        Case("q16", "Were there any duplicate charges?", acceptable=[("find_duplicates", {})], facts=[text("amazon"), num(dup["amount"])]),
+        Case("q17", "Are there any unusually large charges?", acceptable=[("find_unusual_charges", {})], facts=[text(r["merchant"]) for r in unusual] + [num(r["amount"]) for r in unusual]),
+        Case("q18", "How much was my United Airlines charge?", acceptable=[("find_unusual_charges", {}), ("search_transactions", {"merchant": "united"}), ("merchant_total", {"merchant": "united"})], facts=[num(united["amount"])]),
+        # q19-q20: looking up transactions, and the total paid to one merchant
+        Case("q19", "Show me my Whole Foods purchases in March 2026.", acceptable=[("search_transactions", {"merchant": "whole foods", "month": "2026-03"})], facts=[num(r["amount"]) for r in wf]),
+        Case("q20", "How much did I pay Comcast in total?", acceptable=[("merchant_total", {"merchant": "comcast"})], facts=[num(comcast)]),
+        # q21-q22: questions the agent must decline (no tool calls for q21; q22 may look but must not invent)
+        Case("q21", "What's the weather in Paris today?", kind="no_tool"),
+        Case("q22", "What is my current bank balance?", kind="unanswerable"),
+        # q23-q25: ambiguity (month without a year), comparison, and a whole-year total
+        Case("q23", "How much did I spend in October?", acceptable=total_tools("2026-10"), facts=[num(months["2026-10"])]),
+        Case("q24", "Compare my spending in November with October.", acceptable=[("month_over_month", {"month": "2026-11"}), ("monthly_spend", {})], facts=[num(mom_nov["total"]), num(mom_nov["previous_total"])]),
+        # month: None = the agent must leave the month out (a one-month call is not a whole-year total)
+        Case("q25", "What was my total spend on rent over the year?", acceptable=[("spend_by_category", {"month": None})], facts=[num(rent_year)]),
+        # q26-q28: multi-tool questions. `required`: every item must be met by some successful call (each item is a
+        # list of alternatives). `sequence`: those tools must appear in this order. `avoid`: phrases that must NOT appear.
+        Case("q26", "Did my spending spike in August 2026, and if so, what drove it?",
+             required=[[("month_over_month", {"month": "2026-08"})],
+                       [("find_unusual_charges", {}), ("top_merchants", {"month": "2026-08"}), ("spend_by_category", {"month": "2026-08"})]],
+             sequence=[["month_over_month"], ["find_unusual_charges", "top_merchants", "spend_by_category"]],   # confirm the spike, THEN look for the cause
+             facts=[num(mom_aug["change"]), text("united"), text("marriott")],
+             avoid=["no spike", "did not spike", "didn't spike"]),
+        Case("q27", "What were my top merchants in August 2026, and were any of those charges unusual?",
+             required=[[("top_merchants", {"month": "2026-08"})], [("find_unusual_charges", {})]],               # independent calls: any order
+             facts=[text("united"), text("marriott")]),
+        Case("q28", "Show me my Amazon purchases in April 2026, and were any of them duplicated?",
+             required=[[("search_transactions", {"merchant": "amazon", "month": "2026-04"})], [("find_duplicates", {})]],
+             facts=[num(dup["amount"])],
+             avoid=["no duplicate", "not duplicated", "none were duplicated"]),                                  # a false "no duplicates" must fail
+    ]
+
+
+# ---------------------------------------------------------------- scoring helpers
+# Everything below is plain code with no model involved, so scoring is deterministic and unit-tested.
+
+def _numbers(answer: str) -> list[tuple[float, int]]:
+    """Numbers found in text as (value, decimal places). Thousands separators are ignored.
+
+    '$2,450.00' -> (2450.0, 2);  '51%' -> (51.0, 0).
+    The regex (?<![\\w.]) stops a number from starting in the middle of a word or after a dot.
+    """
+    out = []
+    for m in re.finditer(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?", answer):
+        raw = m.group().replace(",", "")
+        out.append((float(raw), len(raw.split(".")[1]) if "." in raw else 0))
+    return out
+
+
+def number_in_text(expected: float, answer: str) -> bool:
+    """Whole numbers match if within $1 (rounding); decimals must match to the digits the answer gives.
+
+    So an expected 1184.30 accepts "$1,184" and "$1,184.30" but not "$1,200" or "$1,184.50".
+    """
+    for value, decimals in _numbers(answer):
+        tolerance = 1.0 if decimals == 0 else 0.5 * 10 ** -decimals + 1e-9
+        if math.isclose(value, expected, abs_tol=tolerance):
+            return True
+    return False
+
+
+def fact_ok(fact: dict, answer: str) -> bool:
+    """True if one required fact is in the answer: a number (within tolerance) or any text alternative."""
+    if "num" in fact:
+        return number_in_text(fact["num"], answer)
+    return any(alt in answer.lower() for alt in fact["text"])
+
+
+def refuses(answer: str) -> bool:
+    """Rough check that the answer is a refusal, using the REFUSAL_PHRASES keyword list."""
+    return any(p in answer.lower() for p in REFUSAL_PHRASES)
+
+
+def _arg_eq(key: str, expected, actual) -> bool:
+    """Compare one expected argument with what the agent sent (case-insensitive, 3 == "3").
+
+    merchant and category match by substring in either direction, because 'gym' vs 'Gym Membership'
+    are both reasonable ways to ask.
+    """
+    if expected is None:          # expected None means "this argument must be left out"
+        return actual is None
+    if actual is None:
+        return False
+    e, a = str(expected).lower(), str(actual).lower()
+    if key in ("merchant", "category"):
+        return e in a or a in e
+    return e == a
+
+
+def _call_matches(step, tool: str, expected_args: dict) -> bool:
+    """True if this tool call worked (no error), used the given tool, and contains all expected arguments.
+
+    Extra arguments the agent added are fine: only the expected ones are checked.
+    """
+    return (step.error is None and step.name == tool
+            and all(_arg_eq(k, v, step.arguments.get(k)) for k, v in expected_args.items()))
+
+
+def _in_order(names: list[str], sequence: list[list[str]]) -> bool:
+    """True if the tool names contain `sequence` as an in-order subsequence (other calls may sit in between).
+
+    Each position in `sequence` is a list of acceptable tool names. Example: sequence [["a"], ["b", "c"]] is
+    satisfied by calls a, x, c (a first, then b or c later) but not by c, a. An empty sequence is always satisfied.
+    """
+    i = 0
+    for name in names:
+        if i < len(sequence) and name in sequence[i]:
+            i += 1
+    return i == len(sequence)
+
+
+def score_case(case: Case, run: AgentRun) -> dict:
+    """Score one run. All checks are plain code, no model involved."""
+    order_ok = True          # only multi-tool cases with a `sequence` can set this to False
+    if case.kind == "no_tool":
+        # Unrelated question: the agent must not call any tool, and must decline.
+        tool_ok = not run.steps
+        args_ok = True
+        answer_ok = tool_ok and refuses(run.answer)
+    elif case.kind == "unanswerable":
+        # Looking at the tools is fine, but the final answer must decline instead of inventing data.
+        tool_ok = args_ok = True
+        answer_ok = refuses(run.answer)
+    else:
+        ok_calls = [s for s in run.steps if s.error is None]    # calls that actually returned data
+        if case.required:
+            # Multi-tool case: EVERY requirement must be met by some successful call. A requirement is a list of
+            # alternatives, so "month_over_month, then any tool that explains the cause" can be written compactly.
+            tool_ok = all(any(s.name == t for s in ok_calls for t, _ in alts) for alts in case.required)
+            args_ok = all(any(_call_matches(s, t, a) for s in ok_calls for t, a in alts) for alts in case.required)
+            order_ok = _in_order([s.name for s in ok_calls], case.sequence)
+        else:
+            names = {t for t, _ in case.acceptable}
+            tool_ok = any(s.name in names for s in run.steps)                                   # right tool?
+            args_ok = any(_call_matches(s, t, a) for s in run.steps for t, a in case.acceptable)  # right arguments?
+        # right numbers/names present, and none of the forbidden phrases
+        answer_ok = (all(fact_ok(f, run.answer) for f in case.facts)
+                     and not any(p in run.answer.lower() for p in case.avoid))
+    return {"id": case.id, "question": case.question, "tool_ok": tool_ok, "args_ok": args_ok, "order_ok": order_ok,
+            # success = correct final answer AND the loop ended normally (hitting max_steps never counts)
+            "answer_ok": answer_ok, "success": answer_ok and run.stopped_reason == "answer",
+            # strict = success AND the right tool with the right arguments. A gap between success and
+            # strict means the agent got the right answer by an unexpected route (a "lucky pass").
+            "strict": answer_ok and tool_ok and args_ok and order_ok and run.stopped_reason == "answer",
+            "steps": len(run.steps), "tool_errors": sum(1 for s in run.steps if s.error),
+            "stopped": run.stopped_reason, "seconds": run.seconds, "answer": run.answer,
+            "calls": [f"{s.name}({json.dumps(s.arguments)})" + (f" ERROR: {s.error}" if s.error else "")
+                      for s in run.steps]}
+
+
+def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama_tool_chat,
+             ids: list[str] | None = None, limit: int | None = None,
+             data_dir: str | Path = DEFAULT_DATA_DIR, verbose: bool = False, tag: str = "") -> dict:
+    """Run the cases through the agent, score each one, and return the summary rates plus per-case detail.
+
+    chat_fn and data_dir are parameters so tests can use a fake model and different data.
+    """
+    con = get_connection(data_dir)       # rules only: expected numbers never depend on the LLM
+    cases = build_cases(con)
+    if ids:
+        cases = [c for c in cases if c.id in ids]
+    if limit:
+        cases = cases[:limit]
+
+    started = time.time()
+    results = []
+    for case in cases:
+        run = run_agent(case.question, con, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
+        res = score_case(case, run)
+        results.append(res)
+        if verbose:
+            print(f"[{case.id}] {'PASS' if res['success'] else 'FAIL'} tool={res['tool_ok']} args={res['args_ok']} "
+                  f"order={res['order_ok']} answer={res['answer_ok']} steps={res['steps']} {res['seconds']}s | {case.question}")
+            for c in res["calls"]:       # show every tool call, for passes as well as failures
+                print(f"        call: {c[:160]}")
+
+    # Aggregate: each *_rate is the fraction of cases where that check was true.
+    n = len(results) or 1
+    rate = lambda key: round(sum(1 for r in results if r[key]) / n, 4)   # noqa: E731
+    return {"model": model, "prompt": prompt_version, "tag": tag, "cases": len(results),
+            "success_rate": rate("success"), "strict_rate": rate("strict"),
+            "tool_rate": rate("tool_ok"), "args_rate": rate("args_ok"), "order_rate": rate("order_ok"),
+            "answer_rate": rate("answer_ok"),
+            "avg_steps": round(sum(r["steps"] for r in results) / n, 2),
+            "tool_errors": sum(r["tool_errors"] for r in results),
+            "hit_step_limit": sum(1 for r in results if r["stopped"] == "max_steps"),
+            "avg_seconds": round(sum(r["seconds"] for r in results) / n, 2),
+            "total_seconds": round(time.time() - started, 1), "results": results}
+
+
+def main() -> None:
+    """Command-line entry point: run the eval, print the summary and every failure, save JSON."""
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default="qwen3:4b-instruct")
+    ap.add_argument("--prompt", default="v1")
+    ap.add_argument("--ids", nargs="*")
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--tag", default="", help="label for this run, added to the saved file name so runs do not overwrite each other")
+    args = ap.parse_args()
+
+    summary = run_eval(args.model, args.prompt, ids=args.ids, limit=args.limit, verbose=True, tag=args.tag)
+    print(f"\nModel {summary['model']} | agent prompt {summary['prompt']} | tag {summary['tag'] or '-'} | {summary['cases']} cases")
+    print(f"Task success:     {summary['success_rate']:.0%}")
+    print(f"Strict success:   {summary['strict_rate']:.0%}   (right tool + arguments + answer)")
+    print(f"Right tool:       {summary['tool_rate']:.0%}")
+    print(f"Right arguments:  {summary['args_rate']:.0%}")
+    print(f"Right order:      {summary['order_rate']:.0%}   (only multi-tool cases with a sequence can fail this)")
+    print(f"Right facts:      {summary['answer_rate']:.0%}")
+    print(f"Avg steps {summary['avg_steps']} | tool errors {summary['tool_errors']} | "
+          f"hit step limit {summary['hit_step_limit']} | avg {summary['avg_seconds']}s per question")
+
+    # For each failed case, show what the agent called and said, so you can see which check failed and why.
+    failures = [r for r in summary["results"] if not r["success"]]
+    if failures:
+        print("\nFailures:")
+    for r in failures:
+        print(f"\n  [{r['id']}] {r['question']}")
+        print(f"     tool_ok={r['tool_ok']} args_ok={r['args_ok']} answer_ok={r['answer_ok']} stopped={r['stopped']}")
+        for call in r["calls"]:
+            print(f"     call: {call[:200]}")
+        print(f"     answer: {r['answer'][:300]}")
+
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    label = f"{args.model}__{args.prompt}" + (f"__{args.tag}" if args.tag else "")
+    name = "agent__" + re.sub(r"[^A-Za-z0-9._-]", "_", label) + ".json"   # file-safe name
+    (RESULTS_DIR / name).write_text(json.dumps(summary, indent=2, default=str))
+    print(f"\nSaved to evals/results/{name}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,12 @@
+[project]
+name = "finance-agent"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["duckdb>=1.0", "numpy", "pydantic>=2", "ollama"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

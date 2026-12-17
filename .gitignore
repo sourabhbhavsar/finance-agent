@@ -1,0 +1,18 @@
+# Real financial data never goes into Git
+data/real/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Local databases and caches
+*.db
+*.sqlite
+*.duckdb
+
+# Tooling
+.pytest_cache/
+*.egg-info/
+.DS_Store

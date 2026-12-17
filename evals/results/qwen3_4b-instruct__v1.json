@@ -1,0 +1,152 @@
+{
+  "transactions": 664,
+  "accuracy": 0.7229,
+  "failed_to_answer": 0,
+  "by_category": {
+    "Dining": {
+      "correct": 150,
+      "total": 150,
+      "accuracy": 1.0
+    },
+    "Entertainment": {
+      "correct": 33,
+      "total": 33,
+      "accuracy": 1.0
+    },
+    "Groceries": {
+      "correct": 70,
+      "total": 109,
+      "accuracy": 0.6422
+    },
+    "Health": {
+      "correct": 37,
+      "total": 37,
+      "accuracy": 1.0
+    },
+    "Income": {
+      "correct": 24,
+      "total": 24,
+      "accuracy": 1.0
+    },
+    "Rent": {
+      "correct": 12,
+      "total": 12,
+      "accuracy": 1.0
+    },
+    "Shopping": {
+      "correct": 43,
+      "total": 82,
+      "accuracy": 0.5244
+    },
+    "Subscriptions": {
+      "correct": 17,
+      "total": 60,
+      "accuracy": 0.2833
+    },
+    "Transfer": {
+      "correct": 0,
+      "total": 12,
+      "accuracy": 0.0
+    },
+    "Transport": {
+      "correct": 80,
+      "total": 107,
+      "accuracy": 0.7477
+    },
+    "Travel": {
+      "correct": 2,
+      "total": 2,
+      "accuracy": 1.0
+    },
+    "Utilities": {
+      "correct": 12,
+      "total": 36,
+      "accuracy": 0.3333
+    }
+  },
+  "mistakes": [
+    {
+      "description": "SHELL OIL 57444",
+      "true": "Transport",
+      "predicted": "Utilities",
+      "count": 27
+    },
+    {
+      "description": "TRADER JOES 089 QPS",
+      "true": "Groceries",
+      "predicted": "Dining",
+      "count": 23
+    },
+    {
+      "description": "TARGET.COM",
+      "true": "Shopping",
+      "predicted": "Dining",
+      "count": 22
+    },
+    {
+      "description": "TARGET 00012345",
+      "true": "Shopping",
+      "predicted": "Dining",
+      "count": 17
+    },
+    {
+      "description": "WHOLEFDS #10234 SAN FRANCISCO CA",
+      "true": "Groceries",
+      "predicted": "Shopping",
+      "count": 15
+    },
+    {
+      "description": "SPOTIFY USA",
+      "true": "Subscriptions",
+      "predicted": "Entertainment",
+      "count": 12
+    },
+    {
+      "description": "NETFLIX.COM",
+      "true": "Subscriptions",
+      "predicted": "Entertainment",
+      "count": 12
+    },
+    {
+      "description": "PLANET FITNESS 4412",
+      "true": "Subscriptions",
+      "predicted": "Health",
+      "count": 12
+    },
+    {
+      "description": "PGANDE WEB ONLINE",
+      "true": "Utilities",
+      "predicted": "Other",
+      "count": 12
+    },
+    {
+      "description": "T-MOBILE*AUTO PAY",
+      "true": "Utilities",
+      "predicted": "Subscriptions",
+      "count": 12
+    },
+    {
+      "description": "ONLINE PAYMENT TO CREDIT CARD",
+      "true": "Transfer",
+      "predicted": "Other",
+      "count": 12
+    },
+    {
+      "description": "ANTHROPIC *CLAUDE.AI",
+      "true": "Subscriptions",
+      "predicted": "Entertainment",
+      "count": 7
+    },
+    {
+      "description": "WHOLEFDS #10234 REFUND",
+      "true": "Groceries",
+      "predicted": "Transfer",
+      "count": 1
+    }
+  ],
+  "model": "qwen3:4b-instruct",
+  "prompt": "v1",
+  "unique_descriptions": 44,
+  "retries": 0,
+  "seconds": 7.4
+}

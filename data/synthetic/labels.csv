@@ -1,0 +1,665 @@
+source,reference_id,category,clean_merchant
+checking,CK00001,Income,Acme Corp
+checking,CK00002,Income,Acme Corp
+checking,CK00003,Rent,Rent
+checking,CK00004,Utilities,PG&E
+checking,CK00005,Utilities,Comcast
+checking,CK00006,Utilities,T-Mobile
+credit_card,CC00001,Subscriptions,Netflix
+credit_card,CC00002,Subscriptions,Spotify
+credit_card,CC00003,Subscriptions,iCloud Storage
+credit_card,CC00004,Subscriptions,Gym Membership
+credit_card,CC00005,Groceries,Trader Joe's
+credit_card,CC00006,Transport,Shell
+credit_card,CC00007,Dining,Blue Bottle Coffee
+credit_card,CC00008,Shopping,Target
+credit_card,CC00009,Health,CVS Pharmacy
+credit_card,CC00010,Dining,Starbucks
+credit_card,CC00011,Shopping,Target
+credit_card,CC00012,Groceries,Trader Joe's
+credit_card,CC00013,Entertainment,AMC Theatres
+credit_card,CC00014,Shopping,Amazon
+credit_card,CC00015,Entertainment,AMC Theatres
+credit_card,CC00016,Entertainment,AMC Theatres
+credit_card,CC00017,Shopping,Amazon
+credit_card,CC00018,Groceries,Trader Joe's
+credit_card,CC00019,Groceries,Safeway
+credit_card,CC00020,Shopping,Target
+credit_card,CC00021,Dining,Chipotle
+credit_card,CC00022,Dining,Blue Bottle Coffee
+credit_card,CC00023,Shopping,Target
+credit_card,CC00024,Shopping,Amazon
+credit_card,CC00025,Shopping,Target
+credit_card,CC00026,Transport,Clipper
+credit_card,CC00027,Transport,Shell
+credit_card,CC00028,Groceries,Safeway
+credit_card,CC00029,Transport,Clipper
+credit_card,CC00030,Transport,Shell
+credit_card,CC00031,Shopping,Amazon
+credit_card,CC00032,Dining,Starbucks
+credit_card,CC00033,Groceries,Whole Foods
+credit_card,CC00034,Transport,Shell
+credit_card,CC00035,Entertainment,AMC Theatres
+credit_card,CC00036,Transport,Shell
+credit_card,CC00037,Groceries,Whole Foods
+credit_card,CC00038,Dining,Chipotle
+credit_card,CC00039,Groceries,Trader Joe's
+credit_card,CC00040,Health,CVS Pharmacy
+credit_card,CC00041,Groceries,Safeway
+credit_card,CC00042,Health,CVS Pharmacy
+checking,CK00007,Transfer,Credit Card Payment
+checking,CK00008,Income,Acme Corp
+checking,CK00009,Income,Acme Corp
+checking,CK00010,Rent,Rent
+checking,CK00011,Utilities,PG&E
+checking,CK00012,Utilities,Comcast
+checking,CK00013,Utilities,T-Mobile
+credit_card,CC00043,Subscriptions,Netflix
+credit_card,CC00044,Subscriptions,Spotify
+credit_card,CC00045,Subscriptions,iCloud Storage
+credit_card,CC00046,Subscriptions,Gym Membership
+credit_card,CC00047,Groceries,Whole Foods
+credit_card,CC00048,Entertainment,AMC Theatres
+credit_card,CC00049,Shopping,Amazon
+credit_card,CC00050,Transport,Clipper
+credit_card,CC00051,Health,CVS Pharmacy
+credit_card,CC00052,Dining,Local Ramen House
+credit_card,CC00053,Groceries,Whole Foods
+credit_card,CC00054,Dining,Starbucks
+credit_card,CC00055,Transport,Shell
+credit_card,CC00056,Transport,Uber
+credit_card,CC00057,Groceries,Trader Joe's
+credit_card,CC00058,Groceries,Safeway
+credit_card,CC00059,Groceries,Whole Foods
+credit_card,CC00060,Dining,Blue Bottle Coffee
+credit_card,CC00061,Shopping,Target
+credit_card,CC00062,Dining,Chipotle
+credit_card,CC00063,Groceries,Whole Foods
+credit_card,CC00064,Transport,Uber
+credit_card,CC00065,Groceries,Trader Joe's
+credit_card,CC00066,Shopping,Amazon
+credit_card,CC00067,Dining,Chipotle
+credit_card,CC00068,Shopping,Amazon
+credit_card,CC00069,Dining,Chipotle
+credit_card,CC00070,Groceries,Safeway
+credit_card,CC00071,Groceries,Whole Foods
+credit_card,CC00072,Transport,Shell
+credit_card,CC00073,Dining,Chipotle
+credit_card,CC00074,Shopping,Target
+credit_card,CC00075,Dining,Blue Bottle Coffee
+credit_card,CC00076,Dining,Blue Bottle Coffee
+credit_card,CC00077,Dining,Blue Bottle Coffee
+credit_card,CC00078,Shopping,Amazon
+credit_card,CC00079,Entertainment,AMC Theatres
+credit_card,CC00080,Groceries,Whole Foods
+credit_card,CC00081,Dining,Blue Bottle Coffee
+credit_card,CC00082,Transport,Shell
+credit_card,CC00083,Groceries,Safeway
+credit_card,CC00084,Transport,Shell
+credit_card,CC00085,Dining,Starbucks
+credit_card,CC00086,Shopping,Amazon
+credit_card,CC00087,Entertainment,AMC Theatres
+checking,CK00014,Transfer,Credit Card Payment
+checking,CK00015,Income,Acme Corp
+checking,CK00016,Income,Acme Corp
+checking,CK00017,Rent,Rent
+checking,CK00018,Utilities,PG&E
+checking,CK00019,Utilities,Comcast
+checking,CK00020,Utilities,T-Mobile
+credit_card,CC00088,Subscriptions,Netflix
+credit_card,CC00089,Subscriptions,Spotify
+credit_card,CC00090,Subscriptions,iCloud Storage
+credit_card,CC00091,Subscriptions,Gym Membership
+credit_card,CC00092,Groceries,Whole Foods
+credit_card,CC00093,Dining,Starbucks
+credit_card,CC00094,Dining,Chipotle
+credit_card,CC00095,Health,CVS Pharmacy
+credit_card,CC00096,Shopping,Amazon
+credit_card,CC00097,Groceries,Trader Joe's
+credit_card,CC00098,Groceries,Whole Foods
+credit_card,CC00099,Dining,Local Ramen House
+credit_card,CC00100,Dining,Chipotle
+credit_card,CC00101,Transport,Shell
+credit_card,CC00102,Shopping,Amazon
+credit_card,CC00103,Shopping,Target
+credit_card,CC00104,Dining,Local Ramen House
+credit_card,CC00105,Dining,Local Ramen House
+credit_card,CC00106,Transport,Clipper
+credit_card,CC00107,Dining,Blue Bottle Coffee
+credit_card,CC00108,Transport,Clipper
+credit_card,CC00109,Shopping,Amazon
+credit_card,CC00110,Groceries,Safeway
+credit_card,CC00111,Shopping,Amazon
+credit_card,CC00112,Shopping,Amazon
+credit_card,CC00113,Groceries,Whole Foods
+credit_card,CC00114,Entertainment,AMC Theatres
+credit_card,CC00115,Transport,Clipper
+credit_card,CC00116,Groceries,Safeway
+credit_card,CC00117,Health,CVS Pharmacy
+credit_card,CC00118,Transport,Shell
+credit_card,CC00119,Transport,Uber
+credit_card,CC00120,Transport,Clipper
+credit_card,CC00121,Transport,Shell
+credit_card,CC00122,Entertainment,AMC Theatres
+credit_card,CC00123,Entertainment,AMC Theatres
+credit_card,CC00124,Transport,Uber
+credit_card,CC00125,Shopping,Target
+credit_card,CC00126,Transport,Shell
+credit_card,CC00127,Shopping,Target
+credit_card,CC00128,Dining,Starbucks
+credit_card,CC00129,Entertainment,AMC Theatres
+credit_card,CC00130,Shopping,Target
+credit_card,CC00131,Dining,Blue Bottle Coffee
+credit_card,CC00132,Transport,Shell
+credit_card,CC00133,Dining,Local Ramen House
+credit_card,CC00134,Shopping,Amazon
+credit_card,CC00135,Groceries,Safeway
+credit_card,CC00136,Transport,Clipper
+credit_card,CC00137,Groceries,Safeway
+credit_card,CC00138,Dining,Local Ramen House
+credit_card,CC00139,Health,CVS Pharmacy
+credit_card,CC00140,Dining,Blue Bottle Coffee
+credit_card,CC00141,Transport,Shell
+credit_card,CC00142,Health,CVS Pharmacy
+checking,CK00021,Transfer,Credit Card Payment
+checking,CK00022,Income,Acme Corp
+checking,CK00023,Income,Acme Corp
+checking,CK00024,Rent,Rent
+checking,CK00025,Utilities,PG&E
+checking,CK00026,Utilities,Comcast
+checking,CK00027,Utilities,T-Mobile
+credit_card,CC00143,Subscriptions,Netflix
+credit_card,CC00144,Subscriptions,Spotify
+credit_card,CC00145,Subscriptions,iCloud Storage
+credit_card,CC00146,Subscriptions,Gym Membership
+credit_card,CC00147,Transport,Clipper
+credit_card,CC00148,Dining,Blue Bottle Coffee
+credit_card,CC00149,Shopping,Amazon
+credit_card,CC00150,Dining,Chipotle
+credit_card,CC00151,Entertainment,AMC Theatres
+credit_card,CC00152,Health,CVS Pharmacy
+credit_card,CC00153,Dining,Starbucks
+credit_card,CC00154,Entertainment,AMC Theatres
+credit_card,CC00155,Shopping,Amazon
+credit_card,CC00156,Groceries,Safeway
+credit_card,CC00157,Health,CVS Pharmacy
+credit_card,CC00158,Transport,Clipper
+credit_card,CC00159,Dining,Blue Bottle Coffee
+credit_card,CC00160,Transport,Clipper
+credit_card,CC00161,Entertainment,AMC Theatres
+credit_card,CC00162,Health,CVS Pharmacy
+credit_card,CC00163,Shopping,Target
+credit_card,CC00164,Dining,Chipotle
+credit_card,CC00165,Transport,Shell
+credit_card,CC00166,Shopping,Target
+credit_card,CC00167,Dining,Blue Bottle Coffee
+credit_card,CC00168,Shopping,Amazon
+credit_card,CC00169,Dining,Starbucks
+credit_card,CC00170,Dining,Blue Bottle Coffee
+credit_card,CC00171,Dining,Chipotle
+credit_card,CC00172,Groceries,Safeway
+credit_card,CC00173,Shopping,Target
+credit_card,CC00174,Dining,Blue Bottle Coffee
+credit_card,CC00175,Shopping,Target
+credit_card,CC00176,Transport,Shell
+credit_card,CC00177,Groceries,Trader Joe's
+credit_card,CC00178,Transport,Uber
+credit_card,CC00179,Dining,Blue Bottle Coffee
+credit_card,CC00180,Dining,Local Ramen House
+credit_card,CC00181,Groceries,Whole Foods
+credit_card,CC00182,Groceries,Trader Joe's
+credit_card,CC00183,Transport,Clipper
+credit_card,CC00184,Transport,Uber
+credit_card,CC00185,Dining,Local Ramen House
+credit_card,CC00186,Groceries,Trader Joe's
+checking,CK00028,Transfer,Credit Card Payment
+checking,CK00029,Income,Acme Corp
+checking,CK00030,Income,Acme Corp
+checking,CK00031,Rent,Rent
+checking,CK00032,Utilities,PG&E
+checking,CK00033,Utilities,Comcast
+checking,CK00034,Utilities,T-Mobile
+credit_card,CC00187,Subscriptions,Netflix
+credit_card,CC00188,Subscriptions,Spotify
+credit_card,CC00189,Subscriptions,iCloud Storage
+credit_card,CC00190,Subscriptions,Gym Membership
+credit_card,CC00191,Shopping,Target
+credit_card,CC00192,Dining,Blue Bottle Coffee
+credit_card,CC00193,Dining,Chipotle
+credit_card,CC00194,Groceries,Trader Joe's
+credit_card,CC00195,Shopping,Target
+credit_card,CC00196,Shopping,Target
+credit_card,CC00197,Transport,Shell
+credit_card,CC00198,Dining,Local Ramen House
+credit_card,CC00199,Groceries,Trader Joe's
+credit_card,CC00200,Entertainment,AMC Theatres
+credit_card,CC00201,Transport,Uber
+credit_card,CC00202,Transport,Clipper
+credit_card,CC00203,Dining,Starbucks
+credit_card,CC00204,Entertainment,AMC Theatres
+credit_card,CC00205,Dining,Blue Bottle Coffee
+credit_card,CC00206,Groceries,Whole Foods
+credit_card,CC00207,Groceries,Trader Joe's
+credit_card,CC00208,Shopping,Amazon
+credit_card,CC00209,Dining,Chipotle
+credit_card,CC00210,Shopping,Amazon
+credit_card,CC00211,Groceries,Safeway
+credit_card,CC00212,Transport,Uber
+credit_card,CC00213,Health,CVS Pharmacy
+credit_card,CC00214,Transport,Shell
+credit_card,CC00215,Transport,Uber
+credit_card,CC00216,Dining,Blue Bottle Coffee
+credit_card,CC00217,Transport,Uber
+credit_card,CC00218,Dining,Chipotle
+credit_card,CC00219,Health,CVS Pharmacy
+credit_card,CC00220,Dining,Blue Bottle Coffee
+credit_card,CC00221,Entertainment,AMC Theatres
+credit_card,CC00222,Transport,Shell
+credit_card,CC00223,Dining,Local Ramen House
+credit_card,CC00224,Dining,Chipotle
+credit_card,CC00225,Groceries,Whole Foods
+credit_card,CC00226,Dining,Local Ramen House
+credit_card,CC00227,Groceries,Safeway
+credit_card,CC00228,Groceries,Trader Joe's
+credit_card,CC00229,Dining,Local Ramen House
+credit_card,CC00230,Dining,Starbucks
+credit_card,CC00231,Entertainment,AMC Theatres
+credit_card,CC00232,Shopping,Target
+checking,CK00035,Transfer,Credit Card Payment
+checking,CK00036,Income,Acme Corp
+checking,CK00037,Income,Acme Corp
+checking,CK00038,Rent,Rent
+checking,CK00039,Utilities,PG&E
+checking,CK00040,Utilities,Comcast
+checking,CK00041,Utilities,T-Mobile
+credit_card,CC00233,Subscriptions,Netflix
+credit_card,CC00234,Subscriptions,Spotify
+credit_card,CC00235,Subscriptions,iCloud Storage
+credit_card,CC00236,Subscriptions,Gym Membership
+credit_card,CC00237,Subscriptions,Claude Pro
+credit_card,CC00238,Dining,Starbucks
+credit_card,CC00239,Dining,Local Ramen House
+credit_card,CC00240,Shopping,Amazon
+credit_card,CC00241,Transport,Clipper
+credit_card,CC00242,Transport,Uber
+credit_card,CC00243,Dining,Blue Bottle Coffee
+credit_card,CC00244,Dining,Blue Bottle Coffee
+credit_card,CC00245,Transport,Clipper
+credit_card,CC00246,Entertainment,AMC Theatres
+credit_card,CC00247,Groceries,Trader Joe's
+credit_card,CC00248,Dining,Blue Bottle Coffee
+credit_card,CC00249,Dining,Local Ramen House
+credit_card,CC00250,Health,CVS Pharmacy
+credit_card,CC00251,Transport,Uber
+credit_card,CC00252,Transport,Clipper
+credit_card,CC00253,Transport,Clipper
+credit_card,CC00254,Shopping,Amazon
+credit_card,CC00255,Transport,Clipper
+credit_card,CC00256,Dining,Starbucks
+credit_card,CC00257,Health,CVS Pharmacy
+credit_card,CC00258,Entertainment,AMC Theatres
+credit_card,CC00259,Health,CVS Pharmacy
+credit_card,CC00260,Groceries,Trader Joe's
+credit_card,CC00261,Shopping,Amazon
+credit_card,CC00262,Groceries,Whole Foods
+credit_card,CC00263,Shopping,Target
+credit_card,CC00264,Dining,Starbucks
+credit_card,CC00265,Transport,Shell
+credit_card,CC00266,Entertainment,AMC Theatres
+credit_card,CC00267,Groceries,Safeway
+credit_card,CC00268,Groceries,Trader Joe's
+credit_card,CC00269,Dining,Local Ramen House
+credit_card,CC00270,Shopping,Target
+credit_card,CC00271,Groceries,Safeway
+credit_card,CC00272,Transport,Clipper
+credit_card,CC00273,Dining,Chipotle
+credit_card,CC00274,Groceries,Trader Joe's
+credit_card,CC00275,Dining,Starbucks
+checking,CK00042,Transfer,Credit Card Payment
+checking,CK00043,Income,Acme Corp
+checking,CK00044,Income,Acme Corp
+checking,CK00045,Rent,Rent
+checking,CK00046,Utilities,PG&E
+checking,CK00047,Utilities,Comcast
+checking,CK00048,Utilities,T-Mobile
+credit_card,CC00276,Subscriptions,Netflix
+credit_card,CC00277,Subscriptions,Spotify
+credit_card,CC00278,Subscriptions,iCloud Storage
+credit_card,CC00279,Subscriptions,Gym Membership
+credit_card,CC00280,Subscriptions,Claude Pro
+credit_card,CC00281,Health,CVS Pharmacy
+credit_card,CC00282,Groceries,Safeway
+credit_card,CC00283,Shopping,Amazon
+credit_card,CC00284,Health,CVS Pharmacy
+credit_card,CC00285,Groceries,Safeway
+credit_card,CC00286,Transport,Shell
+credit_card,CC00287,Transport,Shell
+credit_card,CC00288,Transport,Clipper
+credit_card,CC00289,Groceries,Whole Foods
+credit_card,CC00290,Transport,Uber
+credit_card,CC00291,Dining,Starbucks
+credit_card,CC00292,Transport,Clipper
+credit_card,CC00293,Transport,Shell
+credit_card,CC00294,Groceries,Trader Joe's
+credit_card,CC00295,Health,CVS Pharmacy
+credit_card,CC00296,Dining,Local Ramen House
+credit_card,CC00297,Groceries,Trader Joe's
+credit_card,CC00298,Dining,Starbucks
+credit_card,CC00299,Groceries,Trader Joe's
+credit_card,CC00300,Health,CVS Pharmacy
+credit_card,CC00301,Transport,Shell
+credit_card,CC00302,Health,CVS Pharmacy
+credit_card,CC00303,Dining,Blue Bottle Coffee
+credit_card,CC00304,Groceries,Safeway
+credit_card,CC00305,Dining,Starbucks
+credit_card,CC00306,Transport,Clipper
+credit_card,CC00307,Transport,Clipper
+credit_card,CC00308,Entertainment,AMC Theatres
+credit_card,CC00309,Shopping,Target
+credit_card,CC00310,Groceries,Whole Foods
+credit_card,CC00311,Groceries,Trader Joe's
+credit_card,CC00312,Dining,Chipotle
+credit_card,CC00313,Dining,Starbucks
+credit_card,CC00314,Transport,Clipper
+credit_card,CC00315,Groceries,Whole Foods
+credit_card,CC00316,Dining,Local Ramen House
+credit_card,CC00317,Health,CVS Pharmacy
+credit_card,CC00318,Dining,Blue Bottle Coffee
+credit_card,CC00319,Groceries,Whole Foods
+credit_card,CC00320,Groceries,Whole Foods
+credit_card,CC00321,Health,CVS Pharmacy
+credit_card,CC00322,Transport,Uber
+credit_card,CC00323,Transport,Shell
+checking,CK00049,Transfer,Credit Card Payment
+checking,CK00050,Income,Acme Corp
+checking,CK00051,Income,Acme Corp
+checking,CK00052,Rent,Rent
+checking,CK00053,Utilities,PG&E
+checking,CK00054,Utilities,Comcast
+checking,CK00055,Utilities,T-Mobile
+credit_card,CC00324,Subscriptions,Netflix
+credit_card,CC00325,Subscriptions,Spotify
+credit_card,CC00326,Subscriptions,iCloud Storage
+credit_card,CC00327,Subscriptions,Gym Membership
+credit_card,CC00328,Subscriptions,Claude Pro
+credit_card,CC00329,Subscriptions,NYT Digital
+credit_card,CC00330,Dining,Starbucks
+credit_card,CC00331,Groceries,Trader Joe's
+credit_card,CC00332,Dining,Local Ramen House
+credit_card,CC00333,Shopping,Target
+credit_card,CC00334,Groceries,Trader Joe's
+credit_card,CC00335,Health,CVS Pharmacy
+credit_card,CC00336,Entertainment,AMC Theatres
+credit_card,CC00337,Dining,Chipotle
+credit_card,CC00338,Groceries,Trader Joe's
+credit_card,CC00339,Health,CVS Pharmacy
+credit_card,CC00340,Shopping,Amazon
+credit_card,CC00341,Dining,Starbucks
+credit_card,CC00342,Shopping,Amazon
+credit_card,CC00343,Transport,Shell
+credit_card,CC00344,Groceries,Whole Foods
+credit_card,CC00345,Transport,Clipper
+credit_card,CC00346,Health,CVS Pharmacy
+credit_card,CC00347,Shopping,Amazon
+credit_card,CC00348,Groceries,Safeway
+credit_card,CC00349,Shopping,Target
+credit_card,CC00350,Transport,Uber
+credit_card,CC00351,Dining,Local Ramen House
+credit_card,CC00352,Health,CVS Pharmacy
+credit_card,CC00353,Transport,Shell
+credit_card,CC00354,Entertainment,AMC Theatres
+credit_card,CC00355,Shopping,Amazon
+credit_card,CC00356,Shopping,Target
+credit_card,CC00357,Groceries,Trader Joe's
+credit_card,CC00358,Entertainment,AMC Theatres
+credit_card,CC00359,Transport,Shell
+credit_card,CC00360,Dining,Chipotle
+credit_card,CC00361,Groceries,Safeway
+credit_card,CC00362,Transport,Shell
+credit_card,CC00363,Groceries,Safeway
+credit_card,CC00364,Entertainment,AMC Theatres
+credit_card,CC00365,Dining,Local Ramen House
+credit_card,CC00366,Dining,Blue Bottle Coffee
+credit_card,CC00367,Dining,Blue Bottle Coffee
+checking,CK00056,Transfer,Credit Card Payment
+checking,CK00057,Income,Acme Corp
+checking,CK00058,Income,Acme Corp
+checking,CK00059,Rent,Rent
+checking,CK00060,Utilities,PG&E
+checking,CK00061,Utilities,Comcast
+checking,CK00062,Utilities,T-Mobile
+credit_card,CC00368,Subscriptions,Netflix
+credit_card,CC00369,Subscriptions,Spotify
+credit_card,CC00370,Subscriptions,iCloud Storage
+credit_card,CC00371,Subscriptions,Gym Membership
+credit_card,CC00372,Subscriptions,Claude Pro
+credit_card,CC00373,Subscriptions,NYT Digital
+credit_card,CC00374,Groceries,Trader Joe's
+credit_card,CC00375,Dining,Blue Bottle Coffee
+credit_card,CC00376,Dining,Chipotle
+credit_card,CC00377,Dining,Local Ramen House
+credit_card,CC00378,Dining,Local Ramen House
+credit_card,CC00379,Groceries,Trader Joe's
+credit_card,CC00380,Groceries,Whole Foods
+credit_card,CC00381,Health,CVS Pharmacy
+credit_card,CC00382,Groceries,Trader Joe's
+credit_card,CC00383,Transport,Shell
+credit_card,CC00384,Dining,Chipotle
+credit_card,CC00385,Shopping,Amazon
+credit_card,CC00386,Entertainment,AMC Theatres
+credit_card,CC00387,Shopping,Amazon
+credit_card,CC00388,Dining,Blue Bottle Coffee
+credit_card,CC00389,Transport,Clipper
+credit_card,CC00390,Transport,Shell
+credit_card,CC00391,Transport,Shell
+credit_card,CC00392,Groceries,Whole Foods
+credit_card,CC00393,Shopping,Target
+credit_card,CC00394,Dining,Chipotle
+credit_card,CC00395,Health,CVS Pharmacy
+credit_card,CC00396,Dining,Starbucks
+credit_card,CC00397,Transport,Uber
+credit_card,CC00398,Groceries,Trader Joe's
+credit_card,CC00399,Groceries,Whole Foods
+credit_card,CC00400,Dining,Blue Bottle Coffee
+credit_card,CC00401,Transport,Uber
+credit_card,CC00402,Dining,Blue Bottle Coffee
+credit_card,CC00403,Dining,Blue Bottle Coffee
+credit_card,CC00404,Shopping,Target
+credit_card,CC00405,Transport,Uber
+credit_card,CC00406,Dining,Blue Bottle Coffee
+credit_card,CC00407,Dining,Local Ramen House
+credit_card,CC00408,Groceries,Trader Joe's
+credit_card,CC00409,Transport,Uber
+credit_card,CC00410,Dining,Starbucks
+credit_card,CC00411,Transport,Clipper
+credit_card,CC00412,Groceries,Trader Joe's
+credit_card,CC00413,Shopping,Amazon
+credit_card,CC00414,Shopping,Amazon
+credit_card,CC00415,Dining,Chipotle
+credit_card,CC00416,Groceries,Whole Foods
+credit_card,CC00417,Dining,Starbucks
+credit_card,CC00418,Dining,Starbucks
+credit_card,CC00419,Groceries,Trader Joe's
+checking,CK00063,Transfer,Credit Card Payment
+checking,CK00064,Income,Acme Corp
+checking,CK00065,Income,Acme Corp
+checking,CK00066,Rent,Rent
+checking,CK00067,Utilities,PG&E
+checking,CK00068,Utilities,Comcast
+checking,CK00069,Utilities,T-Mobile
+credit_card,CC00420,Subscriptions,Netflix
+credit_card,CC00421,Subscriptions,Spotify
+credit_card,CC00422,Subscriptions,iCloud Storage
+credit_card,CC00423,Subscriptions,Gym Membership
+credit_card,CC00424,Subscriptions,Claude Pro
+credit_card,CC00425,Subscriptions,NYT Digital
+credit_card,CC00426,Groceries,Trader Joe's
+credit_card,CC00427,Groceries,Trader Joe's
+credit_card,CC00428,Shopping,Target
+credit_card,CC00429,Dining,Chipotle
+credit_card,CC00430,Health,CVS Pharmacy
+credit_card,CC00431,Dining,Starbucks
+credit_card,CC00432,Groceries,Trader Joe's
+credit_card,CC00433,Transport,Uber
+credit_card,CC00434,Groceries,Trader Joe's
+credit_card,CC00435,Transport,Uber
+credit_card,CC00436,Shopping,Amazon
+credit_card,CC00437,Dining,Local Ramen House
+credit_card,CC00438,Groceries,Safeway
+credit_card,CC00439,Dining,Chipotle
+credit_card,CC00440,Dining,Chipotle
+credit_card,CC00441,Transport,Clipper
+credit_card,CC00442,Transport,Clipper
+credit_card,CC00443,Shopping,Target
+credit_card,CC00444,Groceries,Whole Foods
+credit_card,CC00445,Health,CVS Pharmacy
+credit_card,CC00446,Dining,Local Ramen House
+credit_card,CC00447,Transport,Shell
+credit_card,CC00448,Dining,Local Ramen House
+credit_card,CC00449,Groceries,Safeway
+credit_card,CC00450,Dining,Starbucks
+credit_card,CC00451,Dining,Starbucks
+credit_card,CC00452,Health,CVS Pharmacy
+credit_card,CC00453,Groceries,Trader Joe's
+credit_card,CC00454,Groceries,Whole Foods
+credit_card,CC00455,Dining,Chipotle
+credit_card,CC00456,Shopping,Target
+credit_card,CC00457,Transport,Shell
+credit_card,CC00458,Groceries,Whole Foods
+credit_card,CC00459,Dining,Chipotle
+credit_card,CC00460,Transport,Uber
+credit_card,CC00461,Entertainment,AMC Theatres
+credit_card,CC00462,Shopping,Target
+credit_card,CC00463,Groceries,Whole Foods
+credit_card,CC00464,Groceries,Trader Joe's
+credit_card,CC00465,Entertainment,AMC Theatres
+credit_card,CC00466,Dining,Local Ramen House
+credit_card,CC00467,Health,CVS Pharmacy
+credit_card,CC00468,Transport,Shell
+credit_card,CC00469,Dining,Starbucks
+credit_card,CC00470,Transport,Clipper
+checking,CK00070,Transfer,Credit Card Payment
+checking,CK00071,Income,Acme Corp
+checking,CK00072,Income,Acme Corp
+checking,CK00073,Rent,Rent
+checking,CK00074,Utilities,PG&E
+checking,CK00075,Utilities,Comcast
+checking,CK00076,Utilities,T-Mobile
+credit_card,CC00471,Subscriptions,Netflix
+credit_card,CC00472,Subscriptions,Spotify
+credit_card,CC00473,Subscriptions,iCloud Storage
+credit_card,CC00474,Subscriptions,Gym Membership
+credit_card,CC00475,Subscriptions,Claude Pro
+credit_card,CC00476,Subscriptions,NYT Digital
+credit_card,CC00477,Dining,Blue Bottle Coffee
+credit_card,CC00478,Shopping,Amazon
+credit_card,CC00479,Groceries,Whole Foods
+credit_card,CC00480,Shopping,Target
+credit_card,CC00481,Dining,Chipotle
+credit_card,CC00482,Dining,Starbucks
+credit_card,CC00483,Dining,Local Ramen House
+credit_card,CC00484,Shopping,Target
+credit_card,CC00485,Dining,Starbucks
+credit_card,CC00486,Groceries,Safeway
+credit_card,CC00487,Health,CVS Pharmacy
+credit_card,CC00488,Dining,Chipotle
+credit_card,CC00489,Health,CVS Pharmacy
+credit_card,CC00490,Dining,Starbucks
+credit_card,CC00491,Dining,Blue Bottle Coffee
+credit_card,CC00492,Dining,Local Ramen House
+credit_card,CC00493,Dining,Blue Bottle Coffee
+credit_card,CC00494,Dining,Starbucks
+credit_card,CC00495,Transport,Uber
+credit_card,CC00496,Transport,Shell
+credit_card,CC00497,Shopping,Target
+credit_card,CC00498,Transport,Shell
+credit_card,CC00499,Dining,Starbucks
+credit_card,CC00500,Groceries,Whole Foods
+credit_card,CC00501,Transport,Uber
+credit_card,CC00502,Dining,Starbucks
+credit_card,CC00503,Shopping,Amazon
+credit_card,CC00504,Entertainment,AMC Theatres
+credit_card,CC00505,Dining,Local Ramen House
+credit_card,CC00506,Entertainment,AMC Theatres
+credit_card,CC00507,Entertainment,AMC Theatres
+credit_card,CC00508,Dining,Blue Bottle Coffee
+credit_card,CC00509,Dining,Blue Bottle Coffee
+credit_card,CC00510,Entertainment,AMC Theatres
+credit_card,CC00511,Dining,Starbucks
+credit_card,CC00512,Groceries,Safeway
+credit_card,CC00513,Shopping,Amazon
+credit_card,CC00514,Dining,Local Ramen House
+credit_card,CC00515,Dining,Local Ramen House
+credit_card,CC00516,Transport,Uber
+credit_card,CC00517,Dining,Chipotle
+credit_card,CC00518,Transport,Clipper
+credit_card,CC00519,Shopping,Target
+credit_card,CC00520,Dining,Blue Bottle Coffee
+credit_card,CC00521,Health,CVS Pharmacy
+credit_card,CC00522,Dining,Starbucks
+credit_card,CC00523,Transport,Uber
+checking,CK00077,Transfer,Credit Card Payment
+checking,CK00078,Income,Acme Corp
+checking,CK00079,Income,Acme Corp
+checking,CK00080,Rent,Rent
+checking,CK00081,Utilities,PG&E
+checking,CK00082,Utilities,Comcast
+checking,CK00083,Utilities,T-Mobile
+credit_card,CC00524,Subscriptions,Netflix
+credit_card,CC00525,Subscriptions,Spotify
+credit_card,CC00526,Subscriptions,iCloud Storage
+credit_card,CC00527,Subscriptions,Gym Membership
+credit_card,CC00528,Subscriptions,Claude Pro
+credit_card,CC00529,Subscriptions,NYT Digital
+credit_card,CC00530,Groceries,Safeway
+credit_card,CC00531,Groceries,Trader Joe's
+credit_card,CC00532,Groceries,Trader Joe's
+credit_card,CC00533,Groceries,Safeway
+credit_card,CC00534,Transport,Shell
+credit_card,CC00535,Dining,Blue Bottle Coffee
+credit_card,CC00536,Groceries,Trader Joe's
+credit_card,CC00537,Transport,Shell
+credit_card,CC00538,Groceries,Whole Foods
+credit_card,CC00539,Health,CVS Pharmacy
+credit_card,CC00540,Transport,Uber
+credit_card,CC00541,Shopping,Amazon
+credit_card,CC00542,Groceries,Trader Joe's
+credit_card,CC00543,Dining,Chipotle
+credit_card,CC00544,Transport,Uber
+credit_card,CC00545,Dining,Chipotle
+credit_card,CC00546,Shopping,Target
+credit_card,CC00547,Dining,Local Ramen House
+credit_card,CC00548,Groceries,Trader Joe's
+credit_card,CC00549,Shopping,Target
+credit_card,CC00550,Dining,Local Ramen House
+credit_card,CC00551,Groceries,Safeway
+credit_card,CC00552,Transport,Clipper
+credit_card,CC00553,Shopping,Amazon
+credit_card,CC00554,Groceries,Whole Foods
+credit_card,CC00555,Transport,Shell
+credit_card,CC00556,Shopping,Amazon
+credit_card,CC00557,Dining,Local Ramen House
+credit_card,CC00558,Transport,Uber
+credit_card,CC00559,Groceries,Safeway
+credit_card,CC00560,Dining,Local Ramen House
+credit_card,CC00561,Dining,Chipotle
+credit_card,CC00562,Groceries,Trader Joe's
+credit_card,CC00563,Shopping,Amazon
+credit_card,CC00564,Dining,Chipotle
+credit_card,CC00565,Dining,Blue Bottle Coffee
+credit_card,CC00566,Shopping,Target
+credit_card,CC00567,Transport,Clipper
+credit_card,CC00568,Transport,Shell
+credit_card,CC00569,Shopping,Amazon
+credit_card,CC00570,Transport,Uber
+credit_card,CC00571,Transport,Uber
+credit_card,CC00572,Dining,Starbucks
+credit_card,CC00573,Shopping,Target
+credit_card,CC00574,Transport,Clipper
+credit_card,CC00575,Dining,Starbucks
+checking,CK00084,Transfer,Credit Card Payment
+credit_card,CC00576,Shopping,Amazon
+credit_card,CC00577,Shopping,Amazon
+credit_card,CC00578,Travel,United Airlines
+credit_card,CC00579,Travel,Marriott
+credit_card,CC00580,Groceries,Whole Foods

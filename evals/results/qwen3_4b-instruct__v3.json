@@ -1,0 +1,82 @@
+{
+  "transactions": 664,
+  "accuracy": 0.9819,
+  "description_accuracy": 0.9773,
+  "descriptions_scored": 44,
+  "failed_to_answer": 0,
+  "by_category": {
+    "Dining": {
+      "correct": 150,
+      "total": 150,
+      "accuracy": 1.0
+    },
+    "Entertainment": {
+      "correct": 33,
+      "total": 33,
+      "accuracy": 1.0
+    },
+    "Groceries": {
+      "correct": 109,
+      "total": 109,
+      "accuracy": 1.0
+    },
+    "Health": {
+      "correct": 37,
+      "total": 37,
+      "accuracy": 1.0
+    },
+    "Income": {
+      "correct": 24,
+      "total": 24,
+      "accuracy": 1.0
+    },
+    "Rent": {
+      "correct": 12,
+      "total": 12,
+      "accuracy": 1.0
+    },
+    "Shopping": {
+      "correct": 82,
+      "total": 82,
+      "accuracy": 1.0
+    },
+    "Subscriptions": {
+      "correct": 60,
+      "total": 60,
+      "accuracy": 1.0
+    },
+    "Transfer": {
+      "correct": 12,
+      "total": 12,
+      "accuracy": 1.0
+    },
+    "Transport": {
+      "correct": 107,
+      "total": 107,
+      "accuracy": 1.0
+    },
+    "Travel": {
+      "correct": 2,
+      "total": 2,
+      "accuracy": 1.0
+    },
+    "Utilities": {
+      "correct": 24,
+      "total": 36,
+      "accuracy": 0.6667
+    }
+  },
+  "mistakes": [
+    {
+      "description": "PGANDE WEB ONLINE",
+      "true": "Utilities",
+      "predicted": "Other",
+      "count": 12
+    }
+  ],
+  "model": "qwen3:4b-instruct",
+  "prompt": "v3",
+  "unique_descriptions": 44,
+  "retries": 0,
+  "seconds": 8.4
+}

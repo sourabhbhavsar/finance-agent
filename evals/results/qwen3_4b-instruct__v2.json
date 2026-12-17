@@ -1,0 +1,92 @@
+{
+  "transactions": 664,
+  "accuracy": 0.9488,
+  "failed_to_answer": 0,
+  "by_category": {
+    "Dining": {
+      "correct": 150,
+      "total": 150,
+      "accuracy": 1.0
+    },
+    "Entertainment": {
+      "correct": 33,
+      "total": 33,
+      "accuracy": 1.0
+    },
+    "Groceries": {
+      "correct": 108,
+      "total": 109,
+      "accuracy": 0.9908
+    },
+    "Health": {
+      "correct": 37,
+      "total": 37,
+      "accuracy": 1.0
+    },
+    "Income": {
+      "correct": 24,
+      "total": 24,
+      "accuracy": 1.0
+    },
+    "Rent": {
+      "correct": 12,
+      "total": 12,
+      "accuracy": 1.0
+    },
+    "Shopping": {
+      "correct": 82,
+      "total": 82,
+      "accuracy": 1.0
+    },
+    "Subscriptions": {
+      "correct": 60,
+      "total": 60,
+      "accuracy": 1.0
+    },
+    "Transfer": {
+      "correct": 12,
+      "total": 12,
+      "accuracy": 1.0
+    },
+    "Transport": {
+      "correct": 86,
+      "total": 107,
+      "accuracy": 0.8037
+    },
+    "Travel": {
+      "correct": 2,
+      "total": 2,
+      "accuracy": 1.0
+    },
+    "Utilities": {
+      "correct": 24,
+      "total": 36,
+      "accuracy": 0.6667
+    }
+  },
+  "mistakes": [
+    {
+      "description": "CLIPPERCARD RELOAD",
+      "true": "Transport",
+      "predicted": "Transfer",
+      "count": 21
+    },
+    {
+      "description": "PGANDE WEB ONLINE",
+      "true": "Utilities",
+      "predicted": "Other",
+      "count": 12
+    },
+    {
+      "description": "WHOLEFDS #10234 REFUND",
+      "true": "Groceries",
+      "predicted": "Other",
+      "count": 1
+    }
+  ],
+  "model": "qwen3:4b-instruct",
+  "prompt": "v2",
+  "unique_descriptions": 44,
+  "retries": 0,
+  "seconds": 6.8
+}
