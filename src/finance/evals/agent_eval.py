@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from finance import analytics
+from finance.agent.graph import run_agent_graph
 from finance.agent.loop import AgentRun, ChatFn, ollama_tool_chat, run_agent
 from finance.agent.sources import McpTools
 from finance.agent.tools import REGISTRY
@@ -276,13 +277,15 @@ def score_case(case: Case, run: AgentRun) -> dict:
 def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama_tool_chat,
              ids: list[str] | None = None, limit: int | None = None,
              data_dir: str | Path = DEFAULT_DATA_DIR, verbose: bool = False, tag: str = "",
-             mcp: bool = False) -> dict:
+             mcp: bool = False, graph: bool = False) -> dict:
     """Run the cases through the agent, score each one, and return the summary rates plus per-case detail.
 
     chat_fn and data_dir are parameters so tests can use a fake model and different data.
     mcp=True gets the tools from the MCP server instead of in-process. The expected answers are still computed
     locally from `data_dir`; the server reads its own default (synthetic) data, so keep data_dir at its default.
+    graph=True runs the LangGraph version of the loop (no checkpointing here: the eval only needs the answers).
     """
+    runner = run_agent_graph if graph else run_agent
     con = get_connection(data_dir)       # rules only: expected numbers never depend on the LLM
     cases = build_cases(con)
     if ids:
@@ -297,7 +300,7 @@ def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama
     # Without --mcp, nullcontext(con) is a no-op `with` that simply hands back the local connection.
     with (McpTools(rules_only=True) if mcp else contextlib.nullcontext(con)) as tools:
         for case in cases:
-            run = run_agent(case.question, tools, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
+            run = runner(case.question, tools, model=model, prompt_version=prompt_version, chat_fn=chat_fn)
             res = score_case(case, run)
             results.append(res)
             if verbose:
@@ -310,6 +313,7 @@ def run_eval(model: str, prompt_version: str = "v1", *, chat_fn: ChatFn = ollama
     n = len(results) or 1
     rate = lambda key: round(sum(1 for r in results if r[key]) / n, 4)   # noqa: E731
     return {"model": model, "prompt": prompt_version, "tag": tag, "tools_via": "mcp" if mcp else "local",
+            "loop": "graph" if graph else "plain",
             "cases": len(results),
             "success_rate": rate("success"), "strict_rate": rate("strict"),
             "tool_rate": rate("tool_ok"), "args_rate": rate("args_ok"), "order_rate": rate("order_ok"),
@@ -330,12 +334,13 @@ def main() -> None:
     ap.add_argument("--limit", type=int)
     ap.add_argument("--tag", default="", help="label for this run, added to the saved file name so runs do not overwrite each other")
     ap.add_argument("--mcp", action="store_true", help="get the tools from the MCP server (one server for the whole run)")
+    ap.add_argument("--graph", action="store_true", help="run the LangGraph version of the loop")
     args = ap.parse_args()
 
     summary = run_eval(args.model, args.prompt, ids=args.ids, limit=args.limit, verbose=True, tag=args.tag,
-                       mcp=args.mcp)
+                       mcp=args.mcp, graph=args.graph)
     print(f"\nModel {summary['model']} | agent prompt {summary['prompt']} | tag {summary['tag'] or '-'} | "
-          f"tools via {summary['tools_via']} | {summary['cases']} cases")
+          f"tools via {summary['tools_via']} | loop {summary['loop']} | {summary['cases']} cases")
     print(f"Task success:     {summary['success_rate']:.0%}")
     print(f"Strict success:   {summary['strict_rate']:.0%}   (right tool + arguments + answer)")
     print(f"Right tool:       {summary['tool_rate']:.0%}")

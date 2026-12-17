@@ -49,7 +49,7 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 | 4 | Hand-built agent loop | ✅ |
 | 5 | Question-answer evals | ✅ |
 | 6 | MCP server for the data layer | ✅ (resources still to add) |
-| 7 | Rebuild in LangGraph with state | ⏳ |
+| 7 | Rebuild in LangGraph with state | 🚧 graph, state, checkpoints and pause/resume done; verify step to do |
 | 8 | Human approval for write actions | ⏳ |
 | 9 | Prompt-injection test | ⏳ |
 
@@ -80,6 +80,15 @@ The two runs use different case sets (28 vs 25), so treat the comparison as a tr
 | Via MCP server (`mcp-v1`) | **89.3%** | 100% | 96.4% | 100% | 1.94 s |
 
 The pass rate is identical and the MCP round trip adds about 0.08 s per question, which was the "done when" bar for the milestone.
+
+**Rebuilding the loop as a LangGraph graph also changed nothing.** Same 28 cases, same model and prompt:
+
+| Loop | Success | Right tool | Right args | Right order | Avg time / question |
+|------|--------:|-----------:|-----------:|------------:|--------------------:|
+| Hand-written loop (`tools-v4`) | 89.3% | 100% | 96.4% | 100% | 1.86 s |
+| LangGraph graph (`graph-v1`) | **89.3%** | 100% | 96.4% | 100% | 1.86 s |
+
+That is the point of a rebuild: identical behaviour first, new abilities (saved state, pause, resume) on top.
 
 Result files live in [`evals/results/`](evals/results/).
 
@@ -183,6 +192,55 @@ npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
 
 ![Inspector: find_duplicates result](docs/images/mcp-inspector-find-duplicates.png)
 
+### Milestone 7: Rebuild in LangGraph with state *(in progress)*
+
+The agent loop from milestone 4 is now also a **LangGraph graph**. The old loop stays in `loop.py` as the reference the graph must match. The graph is in `src/finance/agent/graph.py`.
+
+**The loop, as a graph**
+```
+              ┌────────────┐  tool calls requested   ┌───────────┐
+   START ───▶ │ call_model │ ──────────────────────▶ │ run_tools │
+              └────────────┘                         └───────────┘
+                   ▲  │                                    │
+                   │  └─ no tool calls ─▶ END              │
+                   └──────── more steps allowed ───────────┘
+                                 (step limit reached ─▶ END)
+```
+
+**How each idea in the old loop maps to LangGraph**
+
+| Hand-written loop | LangGraph |
+|-------------------|-----------|
+| local variables `messages`, `steps` | **State**: one typed dict the graph carries around |
+| the body of the `for` loop | **Nodes**: functions that take the state and return updates |
+| `if not calls: return` / `continue` | **Edges**: which node runs next (conditional edges decide) |
+| nothing saved between iterations | a **checkpointer** saves the state after every node |
+
+**What I learned**
+- **State is data.** Everything a run knows (`messages`, `steps`, `pending_calls`, `model_calls`, `answer`, `stopped_reason`) lives in one `AgentState`. Because it is plain JSON-like values, it can be saved without custom serialization. That is why `run_tools` round-trips every result through JSON.
+- **Nodes return partial updates.** A node returns only the keys it changes. Keys declared with a **reducer** (`Annotated[list, operator.add]`) are *appended to*; other keys are *replaced*. So `messages` and `steps` grow, while `pending_calls` is overwritten each time.
+- **Edges hold the control flow.** The `if`/`continue` logic became two conditional edges: after `call_model`, go to `run_tools` if the model asked for tools, otherwise end; after `run_tools`, go back to the model unless the step limit was hit.
+- **Closures keep the state small.** `tools`, `model`, `chat_fn` and `max_steps` are captured by the node functions instead of being stored in state. State should hold only what changes during a run.
+- **The step limit is still mine.** `max_steps` counts *model* calls, exactly as in the old loop. LangGraph's own `recursion_limit` is just a backstop.
+- **Checkpointing = progress you can inspect.** After every node, the state is written to SQLite (`data/derived/checkpoints.sqlite`, git-ignored), keyed by a `thread_id`. Afterwards I can list every saved step of a run (`--show-history`) and see which node ran, what was next, and how much state existed.
+- **Interrupts are the basis of human approval.** The graph can be compiled to pause *before* a node (`interrupt_before=["run_tools"]`) and be resumed later. Tests show a run paused before tools can be resumed, even through a brand-new graph object, because the state is in the database, not in memory. This is what milestone 8 (approval for write actions) will be built on.
+- **Same inputs, same outputs.** `run_agent_graph()` is a drop-in for `run_agent()` and returns the same `AgentRun`, so the CLI and the evals can run either one, with local or MCP tools.
+- **Tests compare graph to loop.** Eight tests check that the graph behaves like the loop on a tool-then-answer run, error feedback, the step limit and a direct answer, plus that every node is checkpointed and a paused run can be resumed (112 tests passing).
+
+**Try it**
+```bash
+# Run the graph and list the saved checkpoints afterwards
+python -m finance.agent "How much did I spend on food in October?" --graph --show-history
+
+# Graph + MCP tools together
+python -m finance.agent "Top 3 merchants?" --graph --mcp --rules-only
+
+# Score the graph against the same 28 cases
+python -m finance.evals.agent_eval --prompt v2 --graph --tag graph-v1
+```
+
+**Still to do for this milestone:** add the **verify node** that checks every number in the answer against the tool output (the guardrail against invented numbers), and show a run being resumed after killing the process.
+
 ---
 
 ## 🚀 Getting started
@@ -243,7 +301,7 @@ npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
 │   ├── analytics.py    # deterministic analytics functions
 │   ├── categorize.py   # LLM categorization (Pydantic-validated)
 │   ├── store.py        # SQLite storage
-│   ├── agent/          # tools, agent loop, tool sources (local or MCP client), CLI
+│   ├── agent/          # tools, plain loop, LangGraph graph, tool sources (local or MCP client), CLI
 │   ├── mcp_server/     # MCP server exposing the tools over stdio
 │   └── evals/          # categorization + agent evals
 ├── evals/results/      # recorded eval runs
@@ -262,7 +320,7 @@ npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
 ## 🔜 Up next
 
 - **6. MCP (finish):** add resources (schema, category list) to the server.
-- **7. LangGraph:** explicit state, a SQLite checkpointer, and a step that verifies every number in the answer.
+- **7. LangGraph (finish):** a verify node that checks every number in the answer against tool output, and a kill-and-resume demo.
 - **8. Human approval:** an `update_category` write tool that pauses for a yes/no.
 - **9. Prompt injection:** a hostile transaction description as a permanent regression test.
 
