@@ -9,7 +9,8 @@
 ![DuckDB](https://img.shields.io/badge/data-DuckDB%20%2B%20SQLite-FFF000?logo=duckdb&logoColor=black)
 ![Pydantic](https://img.shields.io/badge/validation-Pydantic%20v2-E92063?logo=pydantic&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
-![Status](https://img.shields.io/badge/progress-5%20of%209%20milestones-orange)
+![MCP](https://img.shields.io/badge/protocol-MCP-6E56CF)
+![Status](https://img.shields.io/badge/progress-6%20of%209%20milestones-orange)
 
 *Everything runs on your machine. Your financial data never leaves it.*
 
@@ -47,7 +48,7 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 | 3 | LLM categorization with evals | ✅ |
 | 4 | Hand-built agent loop | ✅ |
 | 5 | Question-answer evals | ✅ |
-| 6 | MCP server for the data layer | ⏳ |
+| 6 | MCP server for the data layer | 🚧 server built and inspected |
 | 7 | Rebuild in LangGraph with state | ⏳ |
 | 8 | Human approval for write actions | ⏳ |
 | 9 | Prompt-injection test | ⏳ |
@@ -70,6 +71,8 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 | After tool-description fixes (`v1` and `v2` prompts) | 25 | **92.0%** | 100% | 96.0% |
 
 The two runs use different case sets (28 vs 25), so treat the comparison as a trend, not an exact like-for-like number.
+
+After wrapping the tools as an MCP server, the same eval was re-run (`tools-v4`, `v2` prompt, 28 cases): **89.3%** success, 100% right tool, 96.4% right arguments, 100% correct call order.
 
 Result files live in [`evals/results/`](evals/results/).
 
@@ -113,6 +116,54 @@ Result files live in [`evals/results/`](evals/results/).
 - **Regression testing:** one command prints a pass rate. It gets re-run after every later milestone so nothing silently gets worse.
 - Evals are how I found that a better tool description beat a better prompt.
 
+### Milestone 6: MCP server for the data layer *(in progress)*
+
+Until now the tools lived inside the agent's own process. **MCP (Model Context Protocol)** moves them behind a standard interface, so any MCP client can use the same server: my agent, the MCP Inspector, or a desktop app.
+
+**Architecture: host, client, server**
+```
+ Before:  agent process ──▶ execute_tool() ──▶ analytics ──▶ DuckDB
+
+ Now:     agent / Inspector            finance-analyst server
+          (MCP client)  ◀── JSON-RPC over stdin/stdout ──▶  execute_tool() ──▶ analytics ──▶ DuckDB
+```
+
+**What I learned**
+- **A server is a thin adapter, not new logic.** It answers two questions every client asks: `tools/list` (what can you do?) and `tools/call` (run this). All validation and error messages stay in `execute_tool()`, so behaviour matches what the agent had before.
+- **Tool contract vs. internal function.** The model and the client only see a name, a description and a JSON Schema. The Python behind it can change freely.
+- **stdio transport.** The client launches the server as a subprocess and talks JSON-RPC over stdin/stdout. So **never `print()` to stdout**: it is the protocol channel and stray text corrupts it. Logs go to stderr.
+- **The handshake.** Every session starts with `initialize`, then `notifications/initialized`, then `tools/list`. All three are visible in the Inspector's message log.
+- **A failed tool call is not a crash.** The server returns a normal reply flagged `isError=true`, so the model can read the message and retry, as in milestone 4.
+- **Low-level `Server` instead of `FastMCP`.** It lets me publish my own hand-tuned schemas (simplified for small models) instead of schemas generated from function signatures.
+- **Let one layer validate.** SDK input validation is switched off so Pydantic's model-friendly errors ("Valid parameters: ...") are what the model sees.
+- **Test with the Inspector before wiring up an agent.** It separates "is my server right?" from "is my model right?".
+
+Still to do for this milestone: switch the agent over to call the server instead of importing the functions, add resources (schema, category list), and confirm the eval pass rate doesn't drop.
+
+#### 🔍 Seeing the tools in the browser
+
+```bash
+npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
+```
+
+`--rules-only` ignores stored LLM categories and uses only rule-based ones. The command opens the Inspector in the browser.
+
+**1. Connect.** The server shows as `finance-analyst` over STDIO, with the protocol version negotiated.
+
+![Inspector: server connected over STDIO](docs/images/mcp-inspector-server-connected.png)
+
+**2. List the tools.** `tools/list` returns the 9 tools the agent already used.
+
+![Inspector: the 9 tools](docs/images/mcp-inspector-tools-list.png)
+
+**3. Read a tool contract.** This is exactly what a model sees: a description and a typed, documented parameter list. Note how the description says *when* to use the tool and how `month` says to set it *only* if the user named a month. That wording came from milestone 4.
+
+![Inspector: merchant_total schema](docs/images/mcp-inspector-merchant-total.png)
+
+**4. Call a tool.** `find_duplicates` returns a small, exact result in 53 ms. Here it found one double charge (two identical Amazon charges of $64.20 on the same day). The right-hand log shows the full `tools/call` round trip.
+
+![Inspector: find_duplicates result](docs/images/mcp-inspector-find-duplicates.png)
+
 ---
 
 ## 🚀 Getting started
@@ -140,6 +191,12 @@ python -m finance.agent
 
 The categorization and agent evals live in `src/finance/evals/`.
 
+**Inspect the MCP server** (needs Node.js):
+
+```bash
+npx @modelcontextprotocol/inspector python -m finance.mcp_server --rules-only
+```
+
 ## 📁 Project layout
 
 ```
@@ -156,8 +213,10 @@ The categorization and agent evals live in `src/finance/evals/`.
 │   ├── categorize.py   # LLM categorization (Pydantic-validated)
 │   ├── store.py        # SQLite storage
 │   ├── agent/          # tools, agent loop, CLI
+│   ├── mcp_server/     # MCP server exposing the tools over stdio
 │   └── evals/          # categorization + agent evals
 ├── evals/results/      # recorded eval runs
+├── docs/images/        # Inspector screenshots used in this README
 └── tests/              # pytest suite
 ```
 
@@ -171,7 +230,7 @@ The categorization and agent evals live in `src/finance/evals/`.
 
 ## 🔜 Up next
 
-- **6. MCP server:** expose the analytics as read-only MCP tools and resources, and test with the MCP Inspector.
+- **6. MCP server (finish):** point the agent at the server, add resources (schema, category list), and re-run the evals.
 - **7. LangGraph:** explicit state, a SQLite checkpointer, and a step that verifies every number in the answer.
 - **8. Human approval:** an `update_category` write tool that pauses for a yes/no.
 - **9. Prompt injection:** a hostile transaction description as a permanent regression test.
