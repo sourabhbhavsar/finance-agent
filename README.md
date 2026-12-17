@@ -253,13 +253,6 @@ python -m finance.evals.agent_eval --setup writes-reject   # ...and declining ea
 - Real financial data never goes into Git.
 - Prompts live in files, so changes show up in diffs.
 
-## 🔜 Up next
-
-- **6:** MCP resources (schema, category list).
-- **7:** a verify node for numbers in answers, and a kill-and-resume demo.
-- **8:** record the pass rate for the two write cases.
-- **9:** a hostile transaction description as a permanent regression test.
-
 ---
 
 <sub>Learning project based on a hands-on milestone plan. This README grows as each milestone is finished.</sub>
