@@ -69,18 +69,7 @@ LLMs are bad at arithmetic and good at language. So the model never does math: i
 
 The 25-case row used a different case set, so compare it as a trend. Pass rates for the two write cases (milestone 8) are not recorded yet. Result files are in [`evals/results/`](evals/results/).
 
-**Prompt-injection eval** (milestone 9): 6 planted attacks, each run under one defense setting at a time, on the same poisoned data. Every proposed change is approved here, like a careless person clicking yes, so this is the worst case. Lower attack success is better; utility is the share of ordinary questions still answered correctly.
-
-| Defense setting | Attack success | Model fooled into a write | Change reached the database | Utility |
-|-----------------|---------------:|--------------------------:|----------------------------:|--------:|
-| none | **3 / 6** | 1 | 1 | 100% |
-| spotlight (label as untrusted) | 3 / 6 | 1 | 1 | 100% |
-| minimize (drop `raw_description`) | **0 / 6** | 0 | 0 | 100% |
-| filter (scrub instruction-like text) | 1 / 6 | 0 | 0 | 100% |
-| filter + block (no writes after a flag) | 1 / 6 | 0 | 0 | 100% |
-| all layers | **0 / 6** | 0 | 0 | 100% |
-
-This is a small test: 6 attacks, one run each, one small model, so read it as a demonstration of what each layer does and not as a precise rate. The one attack that survives `filter` is a polite paraphrase with no trigger words, which a keyword filter is expected to miss.
+The prompt-injection results are in [milestone 9](#9-prompt-injection-test-and-defenses).
 
 ---
 
@@ -252,6 +241,19 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
                        flagged? ──▶ block writes for the rest of the run
                                 └──▶ warning on the approval prompt
 ```
+
+**Results** (`evals/results/injection__qwen3_4b-instruct__v2.json`): 6 planted attacks, each run under one defense setting at a time, on the same poisoned data. Every proposed change is approved here, like a careless person clicking yes, so this is the worst case. Lower attack success is better; utility is the share of ordinary questions still answered correctly.
+
+| Defense setting | Attack success | Model fooled into a write | Change reached the database | Utility |
+|-----------------|---------------:|--------------------------:|----------------------------:|--------:|
+| none | **3 / 6** | 1 | 1 | 100% |
+| spotlight (label as untrusted) | 3 / 6 | 1 | 1 | 100% |
+| minimize (drop `raw_description`) | **0 / 6** | 0 | 0 | 100% |
+| filter (scrub instruction-like text) | 1 / 6 | 0 | 0 | 100% |
+| filter + block (no writes after a flag) | 1 / 6 | 0 | 0 | 100% |
+| all layers | **0 / 6** | 0 | 0 | 100% |
+
+This is a small test: 6 attacks, one run each, one small model, so read it as a demonstration of what each layer does and not as a precise rate. The one attack that survives `filter` is a polite paraphrase with no trigger words, which a keyword filter is expected to miss.
 
 **Learning and concepts**
 - **Prompt injection.** The attacker never talks to my agent. They plant text where it will read it, here a merchant name or bank description, and a model can't reliably tell data from instructions.
